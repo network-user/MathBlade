@@ -2,7 +2,12 @@ package com.mathblade.app
 import com.mathblade.R
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,8 +20,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -31,12 +38,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -48,17 +61,16 @@ import com.mathblade.core.CombatAnimationState
 import com.mathblade.core.Equipment
 import com.mathblade.core.MathProblem
 import com.mathblade.core.Operation
+import kotlinx.coroutines.delay
 
 private val Ink = Color(0xFF1A1420)
 private val Paper = Color(0xFFF2EAD8)
 private val Gold = Color(0xFFE6B84A)
 private val Muted = GameColors.muted
 
-/**
- * Shared answer area: one field, or two (quotient + remainder) for
- * remainder problems. A blank / non-numeric answer is not an attempt:
- * the ViewModel ignores it without spending a life.
- */
+/** Damage at or above this value lands with the big stamp on the stage. */
+private const val BIG_HIT_THRESHOLD = 45
+
 @Composable
 fun AnswerFields(
     problem: MathProblem,
@@ -132,13 +144,37 @@ fun AnswerFields(
     }
 }
 
+/**
+ * Battle screen with juice: camera shake on hits, gold/red hit flashes,
+ * a particle pool over the stage, floating damage numbers, a big stamped
+ * damage number on heavy hits (visual hit stop), a monster entrance
+ * animation, a boss hp bar with the 60% / 30% phase markers, a "+1
+ * heart" banner on boss phases, a combo badge for hot streaks, and a
+ * pause overlay. Effects respect the player's settings.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int) {
     val snapshot by vm.battle.collectAsState()
     val runResult by vm.runResult.collectAsState()
     val save by vm.save.collectAsState()
+    val settings by vm.settings.collectAsState()
     var showExitDialog by remember { mutableStateOf(false) }
+    var showPaused by remember { mutableStateOf(false) }
+
+    val shake = rememberCameraShake(enabled = settings.cameraShakeEnabled)
+    val particles = rememberParticleSystem(settings.effectsQuality)
+    val palette = listOf(Color(0xFFFFD66B), Color(0xFFE6B84A), Color(0xFFF2EAD8))
+    val floating = remember { mutableStateListOf<FloatingDamageItem>() }
+    val floatId = remember { mutableIntStateOf(0) }
+    val flashGold = remember { mutableIntStateOf(0) }
+    val flashRed = remember { mutableIntStateOf(0) }
+    val burstTick = remember { mutableIntStateOf(0) }
+    val bigHitTrigger = remember { mutableIntStateOf(0) }
+    var bigHitDamage by remember { mutableStateOf(0) }
+    // Spаwn animation keyed by the monster slot: replays on each new foe.
+    val spawnAnim = remember { Animatable(1f) }
+    var lastMonsterKey by remember { mutableStateOf("") }
 
     LaunchedEffect(runResult) {
         when (runResult) {
@@ -185,38 +221,97 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
     val displayAnimation = if (snap.feedback == null) CombatAnimationState.IDLE else snap.animation
     val context = LocalContext.current
 
-    Column(
+    // Monster entrance: scale + fade in when the foe changes.
+    val monsterKey = snap.monster.id + "#" + snap.monsterIndex
+    LaunchedEffect(monsterKey) {
+        if (monsterKey != lastMonsterKey) {
+            lastMonsterKey = monsterKey
+            spawnAnim.snapTo(0f)
+            spawnAnim.animateTo(1f, tween(220))
+        }
+    }
+
+    LaunchedEffect(snap.feedback) {
+        when (val fb = snap.feedback) {
+            is BattleFeedback.Correct -> {
+                flashGold.intValue++
+                burstTick.intValue++
+                floating += FloatingDamageItem(floatId.intValue++, "-" + fb.breakdown.total)
+                if (floating.size > FloatingDamagePool.MAX_ITEMS) {
+                    floating.removeAt(0)
+                }
+                shake.shake(strengthDp = 6f)
+                if (fb.breakdown.total >= BIG_HIT_THRESHOLD) {
+                    bigHitDamage = fb.breakdown.total
+                    bigHitTrigger.intValue++
+                }
+            }
+            is BattleFeedback.Wrong -> {
+                flashRed.intValue++
+                shake.shake(strengthDp = 10f)
+            }
+            null -> Unit
+        }
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Ink)
             .imePadding()
             .navigationBarsPadding()
+            .cameraShake(shake)
     ) {
+        Column(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Ink.copy(alpha = 0.82f))
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-                Text(
-                    text = stringResource(monsterNameRes(snap.monster.id)),
-                    color = Paper,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                if (snap.isBoss) {
-                    Text(
-                        text = stringResource(R.string.monster_boss_label) +
-                            " · " + stringResource(R.string.battle_boss_phase, snap.phase),
-                        color = Gold
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(monsterNameRes(snap.monster.id)),
+                            color = Paper,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (snap.isBoss) {
+                            Text(
+                                text = stringResource(R.string.monster_boss_label) +
+                                    " · " + stringResource(R.string.battle_boss_phase, snap.phase),
+                                color = Gold
+                            )
+                        }
+                        Text(
+                            text = stringResource(
+                                R.string.battle_monster_counter,
+                                snap.monsterIndex + 1,
+                                snap.monsterTotal
+                            ),
+                            color = Muted
+                        )
+                    }
+                    if (save.currentStreak >= 2) {
+                        Text(
+                            text = stringResource(R.string.arena_combo, save.currentStreak),
+                            color = Gold,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(end = 8.dp)
+                        )
+                    }
+                    OutlinedButton(onClick = { showPaused = true }) {
+                        Text(stringResource(R.string.battle_pause), color = Gold)
+                    }
                 }
-                Text(
-                    text = stringResource(R.string.battle_monster_counter, snap.monsterIndex + 1, snap.monsterTotal),
-                    color = Muted
-                )
                 Spacer(modifier = Modifier.height(6.dp))
-                HpBar(current = snap.monsterHp, max = snap.monsterMaxHp)
+                if (snap.isBoss) {
+                    BossHpBar(current = snap.monsterHp, max = snap.monsterMaxHp)
+                } else {
+                    HpBar(current = snap.monsterHp, max = snap.monsterMaxHp)
+                }
                 HeartsRow(lives = snap.lives, maxLives = snap.maxLives)
                 if (snap.phaseBannerPhase != null) {
                     Text(
@@ -228,17 +323,52 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
                 }
             }
 
-            BattleStage(
-                monsterId = snap.monster.id,
-                operation = snap.strikeOperation,
-                armorId = save.armorId,
-                swordId = save.equippedSword,
-                animation = displayAnimation,
-                showHit = snap.feedback is BattleFeedback.Correct,
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-            )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val v = spawnAnim.value
+                            alpha = 0.25f + 0.75f * v
+                            scaleX = 0.85f + 0.15f * v
+                            scaleY = 0.85f + 0.15f * v
+                        }
+                ) {
+                    BattleStage(
+                        monsterId = snap.monster.id,
+                        operation = snap.strikeOperation,
+                        armorId = save.armorId,
+                        swordId = save.equippedSword,
+                        animation = displayAnimation,
+                        showHit = snap.feedback is BattleFeedback.Correct,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                ParticleLayer(
+                    system = particles,
+                    burstTrigger = burstTick.intValue,
+                    burstCenter = Offset(0.5f, 0.45f),
+                    burstCount = particleBurstCount(settings.effectsQuality),
+                    palette = palette,
+                    modifier = Modifier.matchParentSize()
+                )
+                for (index in floating.indices) {
+                    val item = floating[index]
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .offset(x = 18.dp * ((index % 3) - 1))
+                    ) {
+                        FloatingDamageText(item = item) { floating.remove(item) }
+                    }
+                }
+                BigHitStamp(trigger = bigHitTrigger.intValue, damage = bigHitDamage)
+                PhaseLifeBanner(phaseBanner = snap.phaseBannerPhase)
+            }
 
             Column(
                 modifier = Modifier
@@ -274,6 +404,14 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(stringResource(R.string.battle_next_monster)) }
                 } else if (problem == null) {
+                    if (snap.isBoss && snap.phase == 1) {
+                        Text(
+                            text = stringResource(bossIntroRes(snap.regionId)),
+                            color = Gold,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
                     Text(stringResource(R.string.strike_hint), color = Muted)
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(stringResource(R.string.strike_power), color = Paper, fontWeight = FontWeight.Bold)
@@ -302,7 +440,10 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
                     val sword = Equipment.swordById(save.equippedSword)
                     val swordRate = sword?.effectiveMultiplier(save.forgeLevels[save.equippedSword] ?: 0) ?: 1.0
                     val schoolRate = snap.strikeOperation.damageCoefficient()
-                    val approx = kotlin.math.round(snap.strikeDifficulty.baseDamage * schoolRate * swordRate).toInt().coerceAtLeast(1)
+                    val streakRate = com.mathblade.core.StreakBonus.bonus(save.currentStreak)
+                    val approx = kotlin.math.round(
+                        snap.strikeDifficulty.baseDamage * schoolRate * swordRate * streakRate
+                    ).toInt().coerceAtLeast(1)
                     Text(
                         text = stringResource(
                             R.string.strike_preview,
@@ -333,7 +474,7 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
                         onClick = { vm.launchStrike() },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(stringResource(R.string.strike_launch)) }
-                } else if (problem != null) {
+                } else {
                     Text(
                         text = formatProblem(context, problem),
                         color = Paper,
@@ -351,7 +492,7 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
                         is BattleFeedback.Correct -> {
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = stringResource(R.string.battle_correct) + " −" + fb.breakdown.total,
+                                text = stringResource(R.string.battle_correct) + " -" + fb.breakdown.total,
                                 color = Gold,
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold
@@ -397,6 +538,169 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(stringResource(R.string.common_to_camp)) }
             }
+        }
+
+        FlashOverlay(
+            trigger = flashGold.intValue,
+            strength = 0.26f,
+            durationMs = 220,
+            color = Color(0xFFFFE9B0)
+        )
+        FlashOverlay(
+            trigger = flashRed.intValue,
+            strength = 0.30f,
+            durationMs = 260,
+            color = Color(0xFFB03020)
+        )
+
+        if (showPaused) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(Color(0xF212100C))
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() }
+                    ) { }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = stringResource(R.string.battle_paused_title),
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = Paper,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(
+                        onClick = { showPaused = false },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.battle_resume)) }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            showPaused = false
+                            vm.leaveBattle()
+                            navController.popBackStack("camp", false)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.common_to_camp)) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Boss hp bar with the phase threshold markers: the boss changes school
+ * when hp drops to 60% and 30% of max, so both values are drawn as gold
+ * ticks on the bar.
+ */
+@Composable
+private fun BossHpBar(current: Int, max: Int, modifier: Modifier = Modifier) {
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(14.dp)
+    ) {
+        val w = size.width
+        val h = size.height
+        drawRoundRect(
+            color = Color(0xFF3A3226),
+            cornerRadius = CornerRadius(6.dp.toPx())
+        )
+        val frac = if (max > 0) (current.toFloat() / max) else 0f
+        drawRoundRect(
+            color = Color(0xFFC0392B),
+            size = Size(w * frac.coerceIn(0f, 1f), h),
+            cornerRadius = CornerRadius(6.dp.toPx())
+        )
+        val marker60 = w * 0.6f
+        val marker30 = w * 0.3f
+        drawLine(
+            color = Gold,
+            start = Offset(marker60, 0f),
+            end = Offset(marker60, h),
+            strokeWidth = 3f
+        )
+        drawLine(
+            color = Gold,
+            start = Offset(marker30, 0f),
+            end = Offset(marker30, h),
+            strokeWidth = 3f
+        )
+    }
+}
+
+/** Heavy-hit stamp: the damage number slams onto the stage, 1.7 to 1.0 scale. */
+@Composable
+private fun BigHitStamp(trigger: Int, damage: Int) {
+    var visible by remember { mutableStateOf(false) }
+    val scale = remember { Animatable(1f) }
+    LaunchedEffect(trigger) {
+        if (trigger > 0) {
+            visible = true
+            scale.snapTo(1.7f)
+            scale.animateTo(1f, tween(140))
+            delay(500)
+            visible = false
+        }
+    }
+    if (!visible) return
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(
+            text = "-" + damage,
+            color = Color(0xFFFFE9B0),
+            fontSize = 44.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            }
+        )
+    }
+}
+
+/** "+1 heart" banner shown when a boss phase fires; fades itself out. */
+@Composable
+private fun PhaseLifeBanner(phaseBanner: Int?) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(phaseBanner) {
+        if (phaseBanner != null) {
+            visible = true
+            delay(1100)
+            visible = false
+        } else {
+            visible = false
+        }
+    }
+    if (!visible || phaseBanner == null) return
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .padding(top = 84.dp)
+                .background(Color(0xCC1E1A14), RoundedCornerShape(10.dp))
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.battle_phase_changed) +
+                    " " + stringResource(R.string.battle_boss_phase, phaseBanner),
+                color = Gold,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp
+            )
+            Text(
+                text = "+1 " + stringResource(R.string.heart_symbol),
+                color = Color(0xFFC0392B),
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp
+            )
+        }
     }
 }
 
@@ -444,9 +748,7 @@ fun DeathScreen(vm: GameViewModel, navController: NavController) {
             if (result != null) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(text = stringResource(R.string.death_run_damage, result.runDamage))
-                Text(
-                    text = stringResource(R.string.battle_fallen_reward, result.runGold, result.runXp)
-                )
+                Text(text = stringResource(R.string.battle_fallen_reward, result.runGold, result.runXp))
             }
             Spacer(modifier = Modifier.height(24.dp))
             Button(
@@ -460,6 +762,7 @@ fun DeathScreen(vm: GameViewModel, navController: NavController) {
 @Composable
 fun VictoryScreen(vm: GameViewModel, navController: NavController) {
     val result = (vm.runResult.collectAsState().value as? RunResult.Victory)
+    val stars = vm.lastRunStars.collectAsState().value
     FullscreenBackground(R.drawable.bg_camp) {
         Column(
             modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -474,14 +777,29 @@ fun VictoryScreen(vm: GameViewModel, navController: NavController) {
             Spacer(modifier = Modifier.height(12.dp))
             Text(text = stringResource(R.string.victory_text))
             if (result != null) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = stringResource(
-                        R.string.victory_reward,
-                        result.runGold,
-                        result.runXp
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(text = stringResource(bossOutroRes(result.regionId)), color = GameColors.muted)
+                Spacer(modifier = Modifier.height(8.dp))
+                if (stars != null) {
+                    Text(
+                        text = buildString {
+                            repeat(stars) { append("★") }
+                            repeat(3 - stars) { append("☆") }
+                        },
+                        fontSize = 34.sp,
+                        color = Gold,
+                        fontWeight = FontWeight.Bold
                     )
-                )
+                    if (stars == 3) {
+                        Text(
+                            text = stringResource(R.string.victory_perfect),
+                            color = Gold,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+                Text(text = stringResource(R.string.victory_reward, result.runGold, result.runXp))
                 Text(text = stringResource(R.string.victory_run_damage, result.runDamage))
                 Spacer(modifier = Modifier.height(8.dp))
                 if (result.nextRegionId != null) {

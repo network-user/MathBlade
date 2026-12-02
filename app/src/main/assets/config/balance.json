@@ -1,0 +1,29 @@
+{
+  "difficulties": [
+    {"id": "EASY", "baseDamage": 12, "normSeconds": 8},
+    {"id": "MEDIUM", "baseDamage": 20, "normSeconds": 15},
+    {"id": "HARD", "baseDamage": 32, "normSeconds": 25}
+  ],
+  "speed": {"min": 0.6, "max": 1.6},
+  "precise": {"threshold": 1.3},
+  "forge": {"needCorrect": 5, "maxWrong": 3, "maxLevel": 5, "priceBase": 50, "stepBonus": 0.05},
+  "training": {"mediumXp": 500, "hardXp": 1500},
+  "equipment": {
+    "swords": [
+      {"id": "rusty", "multiplier": 1.0, "speedCapBonus": 0.0, "typeBonuses": {}, "preciseBonus": 0, "regionObtained": 1},
+      {"id": "apprentice", "multiplier": 1.15, "speedCapBonus": 0.1, "typeBonuses": {}, "preciseBonus": 0, "regionObtained": 1},
+      {"id": "caravan", "multiplier": 1.3, "speedCapBonus": 0.0, "typeBonuses": {"mul": 0.15, "div": 0.15, "percent": 0.15}, "preciseBonus": 0, "regionObtained": 2},
+      {"id": "remainder", "multiplier": 1.25, "speedCapBonus": 0.0, "typeBonuses": {"remainder": 0.2}, "preciseBonus": 0, "regionObtained": 3},
+      {"id": "archmage", "multiplier": 1.5, "speedCapBonus": 0.2, "typeBonuses": {}, "preciseBonus": 8, "regionObtained": 5}
+    ],
+    "armors": [
+      {"id": "canvas", "maxLives": 3, "price": 0, "requiredRegionCleared": 0},
+      {"id": "leather", "maxLives": 4, "price": 200, "requiredRegionCleared": 1},
+      {"id": "chainmail", "maxLives": 5, "price": 500, "requiredRegionCleared": 3}
+    ],
+    "amulets": [
+      {"id": "beads", "price": 150, "requiredRegionCleared": 1},
+      {"id": "hourglass", "price": 350, "requiredRegionCleared": 2}
+    ]
+  }
+}

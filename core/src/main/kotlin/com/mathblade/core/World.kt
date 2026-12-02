@@ -146,6 +146,9 @@ object World {
  * max) fires once: the boss changes school/difficulty, the hero regains
  * at most 1 life for that phase (only if lives < maxLives), the animation
  * becomes PHASE_CHANGE, and damage already dealt is never rolled back.
+ *
+ * [eventSink] receives combat events (GameEventBus::post to feed the
+ * shared bus); null keeps the state silent.
  */
 class BossBattle(
     val boss: MonsterDef,
@@ -154,7 +157,8 @@ class BossBattle(
     val phases: List<BossPhase> = World.bossPhases(boss.id),
     val swordMultiplier: Double = 1.0,
     val speedCap: Double = 1.6,
-    val preciseBonus: Int = 0
+    val preciseBonus: Int = 0,
+    val eventSink: ((GameEvent) -> Unit)? = null
 ) {
     val maxHp: Int = boss.hp
     var hp: Int = boss.hp
@@ -194,8 +198,11 @@ class BossBattle(
         hp = (hp - breakdown.total).coerceAtLeast(0)
         if (isEnemyDead) {
             currentAnimation = CombatAnimationState.ENEMY_DYING
+            eventSink?.invoke(GameEvent.DamageDealt(breakdown.total, hp))
+            eventSink?.invoke(GameEvent.MonsterDefeated(boss.id, isBoss = true))
         } else {
             currentAnimation = CombatAnimationState.HERO_ATTACK
+            eventSink?.invoke(GameEvent.DamageDealt(breakdown.total, hp))
             checkPhaseTriggers()
         }
         return breakdown
@@ -204,6 +211,7 @@ class BossBattle(
     fun answerWrong() {
         lives = (lives - 1).coerceAtLeast(0)
         currentAnimation = CombatAnimationState.HERO_HURT
+        eventSink?.invoke(GameEvent.HeroHurt(lives))
     }
 
     /**
@@ -230,9 +238,12 @@ class BossBattle(
         phase = newPhase
         currentOperation = phaseDef.operation
         currentDifficulty = phaseDef.difficulty
+        var grantedLife = false
         if (lives < maxLives) {
             lives += 1
+            grantedLife = true
         }
         currentAnimation = CombatAnimationState.PHASE_CHANGE
+        eventSink?.invoke(GameEvent.BossPhaseChanged(newPhase, grantedLife))
     }
 }

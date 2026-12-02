@@ -1,0 +1,6 @@
+{
+  "daily": {"gold": 100, "xp": 50},
+  "recordChest": {"gold": 300, "xp": 0},
+  "errand": {"gold": 30, "xp": 20},
+  "contract": {"gold": 150, "xp": 0}
+}

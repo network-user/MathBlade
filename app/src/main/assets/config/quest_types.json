@@ -1,0 +1,13 @@
+{
+  "mainQuests": ["main_region_1", "main_region_2", "main_region_3", "main_region_4", "main_region_5"],
+  "sideQuests": ["forge_level1", "herald_daily", "treasurer_500", "mentor_region2_flawless"],
+  "contracts": ["streak15", "fast10easy", "duel_boss"],
+  "errands": ["defeat_school", "solve_10", "flawless_battle", "upgrade_sword", "finish_daily"],
+  "titles": [
+    {"id": "title_apprentice", "minDamage": 0},
+    {"id": "title_squire", "minDamage": 1000},
+    {"id": "title_knight", "minDamage": 5000},
+    {"id": "title_master", "minDamage": 15000},
+    {"id": "title_archmage", "minDamage": 30000}
+  ]
+}

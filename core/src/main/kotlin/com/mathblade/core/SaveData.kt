@@ -5,11 +5,12 @@ import java.time.LocalDate
 /**
  * Local save data with a hand-written JSON codec.
  *
- * No serialization library is used (no network in an offline build to
- * fetch one): [serialize] builds JSON by hand and [deserialize] parses
- * it with a small recursive-descent parser below. An unknown [version]
- * or broken JSON never throws: [deserialize] returns the default save
- * with [SaveLoadResult.wasReset] set to true.
+ * Version history:
+ * - v1: the original save (no PvP or adaptive-stats fields).
+ * - v2: adds pvpWins, pvpRating, attemptsByOp, correctByOp, and
+ *   starsByRegion (best stars per cleared region). A v1 save migrates
+ *   transparently: missing fields get defaults, [SaveLoadResult.migrated]
+ *   marks the upgrade so the caller can persist the v2 form right away.
  */
 data class RunRecord(
     val damage: Long,
@@ -41,16 +42,28 @@ data class SaveData(
     val currentStreak: Int = 0,
     val bestStreak: Int = 0,
     val totalSolved: Int = 0,
-    val totalCorrect: Int = 0
+    val totalCorrect: Int = 0,
+    /** v2: PvP record (arena stage fills this in). */
+    val pvpWins: Int = 0,
+    /** v2: PvP rating, 1000 is the starting rating. */
+    val pvpRating: Int = 1000,
+    /** v2: attempts per operation id, for adaptive difficulty. */
+    val attemptsByOp: Map<String, Int> = emptyMap(),
+    /** v2: correct answers per operation id, for adaptive difficulty. */
+    val correctByOp: Map<String, Int> = emptyMap(),
+    /** v2: best stars per cleared region, "1".."5" -> 1..3. */
+    val starsByRegion: Map<String, Int> = emptyMap()
 ) {
     companion object {
-        const val CURRENT_VERSION: Int = 1
+        const val CURRENT_VERSION: Int = 2
     }
 }
 
 data class SaveLoadResult(
     val save: SaveData,
-    val wasReset: Boolean
+    val wasReset: Boolean,
+    /** True when a v1 save was upgraded in place (backward compatible). */
+    val migrated: Boolean = false
 )
 
 /** Serializes a save to a JSON string. */
@@ -99,22 +112,43 @@ fun serialize(save: SaveData): String {
     field("bestStreak", save.bestStreak.toString())
     field("totalSolved", save.totalSolved.toString())
     field("totalCorrect", save.totalCorrect.toString())
+    field("pvpWins", save.pvpWins.toString())
+    field("pvpRating", save.pvpRating.toString())
+    field("attemptsByOp", intMap(save.attemptsByOp))
+    field("correctByOp", intMap(save.correctByOp))
+    field("starsByRegion", intMap(save.starsByRegion))
     sb.append("}")
     return sb.toString()
+}
+
+/** Safe (String -> Int) extraction from a parsed JSON value. */
+private fun stringIntMap(value: Any?): Map<String, Int>? {
+    if (value == null) return null
+    val map = value as? Map<*, *> ?: return null
+    val result = linkedMapOf<String, Int>()
+    for ((k, v) in map) {
+        val key = k as? String ?: return null
+        val raw = v as? Number ?: return null
+        result[key] = raw.toInt()
+    }
+    return result
 }
 
 /**
  * Parses a save. Unknown version or any malformed input returns the
  * default save with wasReset = true; this function never throws.
+ * Version 1 is migrated to the current version with default values for
+ * the new fields; [SaveLoadResult.migrated] is true in that case.
  */
 fun deserialize(json: String): SaveLoadResult {
     return try {
         val parsed = JsonParser(json).parseValue()
         val map = parsed as? Map<*, *> ?: return SaveLoadResult(SaveData(), true)
         val version = (map["version"] as? Number)?.toInt()
-        if (version != SaveData.CURRENT_VERSION) {
+        if (version != 1 && version != SaveData.CURRENT_VERSION) {
             return SaveLoadResult(SaveData(), true)
         }
+        val migrated = version == 1
         val dailyMap = map["daily"] as? Map<*, *>
         val daily = DailyState(
             attemptDate = (dailyMap?.get("attemptDate") as? String)?.let { LocalDate.parse(it) },
@@ -134,7 +168,7 @@ fun deserialize(json: String): SaveLoadResult {
             )
         }
         val save = SaveData(
-            version = version,
+            version = SaveData.CURRENT_VERSION,
             gold = (map["gold"] as? Number)?.toInt() ?: 0,
             xp = (map["xp"] as? Number)?.toInt() ?: 0,
             totalDamage = (map["totalDamage"] as? Number)?.toLong() ?: 0L,
@@ -142,12 +176,7 @@ fun deserialize(json: String): SaveLoadResult {
             ownedSwords = (map["ownedSwords"] as? List<*>)
                 .orEmpty().filterIsInstance<String>().toSet().ifEmpty { setOf("rusty") },
             equippedSword = map["equippedSword"] as? String ?: "rusty",
-            forgeLevels = (map["forgeLevels"] as? Map<*, *>)
-                .orEmpty().entries.mapNotNull { (k, v) ->
-                    val key = k as? String ?: return@mapNotNull null
-                    val value = (v as? Number)?.toInt() ?: return@mapNotNull null
-                    key to value
-                }.toMap(),
+            forgeLevels = stringIntMap(map["forgeLevels"]) ?: emptyMap(),
             armorId = map["armorId"] as? String ?: "canvas",
             amuletId = map["amuletId"] as? String,
             completedQuests = (map["completedQuests"] as? List<*>)
@@ -158,9 +187,14 @@ fun deserialize(json: String): SaveLoadResult {
             currentStreak = (map["currentStreak"] as? Number)?.toInt() ?: 0,
             bestStreak = (map["bestStreak"] as? Number)?.toInt() ?: 0,
             totalSolved = (map["totalSolved"] as? Number)?.toInt() ?: 0,
-            totalCorrect = (map["totalCorrect"] as? Number)?.toInt() ?: 0
+            totalCorrect = (map["totalCorrect"] as? Number)?.toInt() ?: 0,
+            pvpWins = (map["pvpWins"] as? Number)?.toInt() ?: 0,
+            pvpRating = (map["pvpRating"] as? Number)?.toInt() ?: 1000,
+            attemptsByOp = stringIntMap(map["attemptsByOp"]) ?: emptyMap(),
+            correctByOp = stringIntMap(map["correctByOp"]) ?: emptyMap(),
+            starsByRegion = stringIntMap(map["starsByRegion"]) ?: emptyMap()
         )
-        SaveLoadResult(save, false)
+        SaveLoadResult(save, false, migrated)
     } catch (_: Exception) {
         SaveLoadResult(SaveData(), true)
     }
@@ -254,7 +288,7 @@ internal class JsonParser(private val text: String) {
                     pos++
                     return result
                 }
-                else -> error("expected ',' or ']'")
+                else -> error("expected ',' or '}'")
             }
         }
     }

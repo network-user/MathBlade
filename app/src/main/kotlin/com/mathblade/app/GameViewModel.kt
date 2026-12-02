@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.mathblade.core.AdaptiveDifficulty
 import com.mathblade.core.ALL_OPERATIONS
 import com.mathblade.core.BattleState
 import com.mathblade.core.BossBattle
@@ -24,34 +25,42 @@ import com.mathblade.core.Equipment
 import com.mathblade.core.Forge
 import com.mathblade.core.ForgeAttempt
 import com.mathblade.core.ForgeResult
+import com.mathblade.core.GameEvent
+import com.mathblade.core.GameEventBus
 import com.mathblade.core.MathProblem
 import com.mathblade.core.MonsterDef
 import com.mathblade.core.Operation
 import com.mathblade.core.ProblemGenerator
 import com.mathblade.core.RegionDef
+import com.mathblade.core.Reward
 import com.mathblade.core.RunRecord
 import com.mathblade.core.SaveData
-import com.mathblade.core.Training
+import com.mathblade.core.StreakBonus
+import com.mathblade.core.TrainingFromConfig
 import com.mathblade.core.WeeklyTournamentState
 import com.mathblade.core.World
+import com.mathblade.core.bossPhasesFromConfig
 import com.mathblade.core.checkAnswer
 import com.mathblade.core.checkRemainderAnswer
 import com.mathblade.core.dailyChallengeScore
 import com.mathblade.core.dailySeed
 import com.mathblade.core.deserialize
-import com.mathblade.core.generateDailyProblems
+import com.mathblade.core.generateAdaptiveList
 import com.mathblade.core.parseAnswer
 import com.mathblade.core.pickDailyErrands
 import com.mathblade.core.serialize
 import com.mathblade.core.todayInMoscow
+import com.mathblade.core.worldFromConfig
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.WeekFields
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
@@ -129,22 +138,30 @@ data class DailyUiState(
 )
 
 /**
- * Single ViewModel for the game: it only calls :core and holds screen
- * state. Problem time is measured here (SystemClock) and ready-made
- * milliseconds are passed to :core.
- *
- * Hourglass amulet: Equipment.amuletTimeNormMultiplier exists in :core
- * (1.25), so the norm is applied by passing elapsedMs / 1.25 to
- * BattleState.answerCorrect — equivalent to normSeconds * 1.25, because
- * speed = norm * 1000 / elapsed. The daily score stays neutral: the
- * hourglass is NOT applied to dailyChallengeScore.
+ * Single ViewModel for the game. PvE consumes the assets world config
+ * (regions, boss phases, rewards) with :core fallbacks; consecutive
+ * correct answers heat up battle strikes via StreakBonus (the daily
+ * challenge stays neutral by spec); training thresholds come from the
+ * balance config; best stars per region persist in the save (v2).
  */
 class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private val dataStore = application.dataStore
     private val rng = Random.Default
 
-    // ---- save ----
+    private val eventBus = GameEventBus()
+    private val _recentEvents = MutableStateFlow<List<GameEvent>>(emptyList())
+    val recentEvents: StateFlow<List<GameEvent>> = _recentEvents.asStateFlow()
+    private val settingsRepository = SettingsRepository(application)
+    val settings: StateFlow<GameSettingsState> = settingsRepository.settings
+        .stateIn(viewModelScope, SharingStarted.Eagerly, GameSettingsState())
+    val sfx = SfxEngine()
+
+    private val _appConfig = MutableStateFlow<AppConfig.Loaded?>(null)
+    val appConfig: StateFlow<AppConfig.Loaded?> = _appConfig.asStateFlow()
+    private val _regionsInPlay = MutableStateFlow<List<RegionDef>>(World.regions)
+    val regionsInPlay: StateFlow<List<RegionDef>> = _regionsInPlay.asStateFlow()
+
     private val _save = MutableStateFlow(SaveData())
     val save: StateFlow<SaveData> = _save.asStateFlow()
     private val _saveLoaded = MutableStateFlow(false)
@@ -155,29 +172,26 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val _haptics = MutableStateFlow(true)
     val hapticsEnabled: StateFlow<Boolean> = _haptics.asStateFlow()
 
-    /** App-side daily best scores (date to score), last 7 days. */
     private val _dailyBest = MutableStateFlow<List<Pair<String, Int>>>(emptyList())
     val dailyBest: StateFlow<List<Pair<String, Int>>> = _dailyBest.asStateFlow()
 
-    /** Owned armors / amulets: :core SaveData has no owned sets for them. */
     private val _ownedArmors = MutableStateFlow(setOf("canvas"))
     val ownedArmors: StateFlow<Set<String>> = _ownedArmors.asStateFlow()
     private val _ownedAmulets = MutableStateFlow(emptySet<String>())
     val ownedAmulets: StateFlow<Set<String>> = _ownedAmulets.asStateFlow()
 
-    // ---- battle ----
     private val _battle = MutableStateFlow<BattleSnapshot?>(null)
     val battle: StateFlow<BattleSnapshot?> = _battle.asStateFlow()
     private val _runResult = MutableStateFlow<RunResult?>(null)
     val runResult: StateFlow<RunResult?> = _runResult.asStateFlow()
+    private val _lastRunStars = MutableStateFlow<Int?>(null)
+    val lastRunStars: StateFlow<Int?> = _lastRunStars.asStateFlow()
 
-    // ---- forge / daily ----
     private val _forge = MutableStateFlow<ForgeUiState?>(null)
     val forge: StateFlow<ForgeUiState?> = _forge.asStateFlow()
     private val _daily = MutableStateFlow<DailyUiState?>(null)
     val daily: StateFlow<DailyUiState?> = _daily.asStateFlow()
 
-    // ---- one-shot notice (string resource id) ----
     private val _notice = MutableStateFlow<Int?>(null)
     val notice: StateFlow<Int?> = _notice.asStateFlow()
     fun consumeNotice() { _notice.value = null }
@@ -205,8 +219,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private var dailyProblems: List<MathProblem> = emptyList()
     private var dailyShownAtMs = 0L
+    private val dailyStats = HashMap<String, Pair<Int, Int>>()
 
     init {
+        eventBus.subscribe { event ->
+            _recentEvents.value = (_recentEvents.value + event).takeLast(16)
+        }
         viewModelScope.launch {
             val prefs = dataStore.data.first()
             _haptics.value = prefs[KEY_HAPTICS] ?: true
@@ -218,19 +236,34 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 _save.value = SaveData()
             } else {
                 val result = deserialize(json)
-                val versionOk = prefs[KEY_VERSION]?.let { it == SaveData.CURRENT_VERSION } ?: true
+                val versionOk = prefs[KEY_VERSION]?.let { it in 1..SaveData.CURRENT_VERSION } ?: true
                 if (result.wasReset || !versionOk) {
-                    // Unknown version / broken JSON: show the "start anew"
-                    // screen instead of crashing or silently resetting.
                     _saveCorrupted.value = true
                 }
                 _save.value = result.save
+                if (result.migrated) {
+                    persistSave(result.save)
+                }
             }
             _saveLoaded.value = true
+            val config = AppConfig.load(application)
+            _appConfig.value = config
+            config.world?.let { wc ->
+                _regionsInPlay.value = worldFromConfig(wc)
+            }
         }
     }
 
-    // ---- save helpers ----
+    override fun onCleared() {
+        sfx.release()
+        super.onCleared()
+    }
+
+    private fun dailyReward(): Reward =
+        _appConfig.value?.rewards?.let { Reward(it.dailyGold, it.dailyXp) } ?: Economy.dailyReward
+
+    private fun recordChestGold(): Int =
+        _appConfig.value?.rewards?.recordChestGold ?: Economy.recordChestReward.gold
 
     private fun updateSave(transform: (SaveData) -> SaveData) {
         var next = transform(_save.value)
@@ -266,6 +299,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         persistMeta()
     }
 
+    fun setMusic(enabled: Boolean) =
+        viewModelScope.launch { settingsRepository.setMusic(enabled) }
+
+    fun setSfx(enabled: Boolean) =
+        viewModelScope.launch { settingsRepository.setSfx(enabled) }
+
+    fun setHapticsSetting(enabled: Boolean) =
+        viewModelScope.launch { settingsRepository.setHaptics(enabled) }
+
+    fun setCameraShake(enabled: Boolean) =
+        viewModelScope.launch { settingsRepository.setCameraShake(enabled) }
+
+    fun setEffectsQuality(quality: EffectsQuality) =
+        viewModelScope.launch { settingsRepository.setEffectsQuality(quality) }
+
+    fun setLanguage(language: AppLanguage) =
+        viewModelScope.launch { settingsRepository.setLanguage(language) }
+
     fun resetSave() {
         battleGen++
         battleState = null
@@ -277,6 +328,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _dailyBest.value = emptyList()
         _ownedArmors.value = setOf("canvas")
         _ownedAmulets.value = emptySet()
+        _recentEvents.value = emptyList()
         _saveCorrupted.value = false
         _save.value = SaveData()
         viewModelScope.launch {
@@ -285,10 +337,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Called from the incompatible-save screen: wipe the broken save. */
     fun resetCorruptedSave() = resetSave()
-
-    // ---- derived helpers ----
 
     fun equippedSword() = Equipment.swordById(_save.value.equippedSword) ?: Equipment.swords.first()
     fun equippedArmor() = Equipment.armorById(_save.value.armorId) ?: Equipment.armors.first()
@@ -327,10 +376,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun errandsToday(): List<String> = pickDailyErrands(dailySeed(todayInMoscow()))
 
-    // ---- battle ----
-
     fun startBattle(regionId: Int) {
-        val region = World.regionById(regionId) ?: return
+        val region = _regionsInPlay.value.firstOrNull { it.id == regionId }
+            ?: World.regionById(regionId)
+            ?: return
         if (regionId > _save.value.unlockedRegion) return
         battleRegion = region
         queue = region.monsters + region.boss
@@ -342,6 +391,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         livesCarried = equippedArmor().maxLives
         battleGen++
         _runResult.value = null
+        _lastRunStars.value = null
+        _recentEvents.value = emptyList()
         startMonster(0)
     }
 
@@ -351,22 +402,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         monsterIndex = index
         val sword = equippedSword()
         val level = _save.value.forgeLevels[sword.id] ?: 0
-        val swordMultiplier = sword.effectiveMultiplier(level)
-        val speedCap = sword.effectiveSpeedCap()
-        val precise = sword.preciseBonus
         fallen = null
         feedback = null
         hintUsed = false
         hintDigit = null
         if (monster.isBoss) {
+            val phases = _appConfig.value?.world
+                ?.let { bossPhasesFromConfig(monster.id, it) }
+                ?: World.bossPhases(monster.id)
             battleState = null
             bossBattle = BossBattle(
                 boss = monster,
                 maxLives = equippedArmor().maxLives,
                 initialLives = livesCarried,
-                swordMultiplier = swordMultiplier,
-                speedCap = speedCap,
-                preciseBonus = precise
+                phases = phases,
+                swordMultiplier = sword.effectiveMultiplier(level),
+                speedCap = sword.effectiveSpeedCap(),
+                preciseBonus = sword.preciseBonus,
+                eventSink = { eventBus.post(it) }
             )
         } else {
             bossBattle = null
@@ -374,10 +427,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 maxLives = equippedArmor().maxLives,
                 monsterHp = monster.hp,
                 difficulty = region.difficulty,
-                swordMultiplier = swordMultiplier,
-                speedCap = speedCap,
-                preciseBonus = precise,
-                initialLives = livesCarried
+                swordMultiplier = sword.effectiveMultiplier(level),
+                speedCap = sword.effectiveSpeedCap(),
+                preciseBonus = sword.preciseBonus,
+                initialLives = livesCarried,
+                eventSink = { eventBus.post(it) }
             )
         }
         strikeOperation = monster.operation
@@ -386,7 +440,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         emitBattle()
     }
 
-    /** Player picks the strike before a problem exists. */
     fun selectStrike(difficulty: Difficulty, operation: Operation) {
         if (currentProblem != null || fallen != null) return
         strikeDifficulty = difficulty
@@ -394,7 +447,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         emitBattle()
     }
 
-    /** Builds the example for the chosen school and difficulty. */
     fun launchStrike() {
         if (currentProblem != null || fallen != null) return
         if (battleRegion == null) return
@@ -405,7 +457,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         emitBattle()
     }
 
-    /** Drop the current example and return to the strike picker. */
     fun cancelStrike() {
         if (currentProblem == null || feedback != null || fallen != null) return
         currentProblem = null
@@ -425,36 +476,50 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         phaseBannerPhase = null
         val elapsed = SystemClock.elapsedRealtime() - problemShownAtMs
-        // Hourglass: norm x1.25 via elapsedMs / 1.25 (see class doc).
         val normMultiplier = Equipment.amuletTimeNormMultiplier(_save.value.amuletId)
         val effectiveElapsed = (elapsed / normMultiplier).toLong().coerceAtLeast(1L)
         val sword = equippedSword()
         if (correct) {
             val boss = bossBattle
             val previousPhase = boss?.phase ?: 1
-            val schoolBonus = problem.operation.damageCoefficient() * sword.typeBonusFor(problem.operation)
+            // Streak bonus heats consecutive correct answers; the streak
+            // used is the one BEFORE this strike lands.
+            val streakBonus = StreakBonus.bonus(_save.value.currentStreak)
+            val schoolBonus = problem.operation.damageCoefficient() *
+                sword.typeBonusFor(problem.operation) * streakBonus
             val breakdown = battleState?.answerCorrect(problem, effectiveElapsed, schoolBonus, strikeDifficulty)
                 ?: boss?.answerCorrect(problem, effectiveElapsed, schoolBonus, strikeDifficulty)
                 ?: return false
             runDamage += breakdown.total
             updateSave {
+                val opId = problem.operation.id
                 it.copy(
                     totalDamage = it.totalDamage + breakdown.total,
                     totalSolved = it.totalSolved + 1,
                     totalCorrect = it.totalCorrect + 1,
                     currentStreak = it.currentStreak + 1,
-                    bestStreak = maxOf(it.bestStreak, it.currentStreak + 1)
+                    bestStreak = maxOf(it.bestStreak, it.currentStreak + 1),
+                    attemptsByOp = it.attemptsByOp + (opId to ((it.attemptsByOp[opId] ?: 0) + 1)),
+                    correctByOp = it.correctByOp + (opId to ((it.correctByOp[opId] ?: 0) + 1))
                 )
             }
             if (boss != null && boss.phase > previousPhase) {
                 phaseBannerPhase = boss.phase
+                sfx.phase(settings.value.sfxEnabled)
             }
             feedback = BattleFeedback.Correct(breakdown)
             vibrateCorrect()
         } else {
             battleState?.answerWrong() ?: bossBattle?.answerWrong()
             runWrong++
-            updateSave { it.copy(totalSolved = it.totalSolved + 1, currentStreak = 0) }
+            updateSave {
+                val opId = problem.operation.id
+                it.copy(
+                    totalSolved = it.totalSolved + 1,
+                    currentStreak = 0,
+                    attemptsByOp = it.attemptsByOp + (opId to ((it.attemptsByOp[opId] ?: 0) + 1))
+                )
+            }
             feedback = BattleFeedback.Wrong
             vibrateWrong()
         }
@@ -502,12 +567,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         startMonster(monsterIndex + 1)
     }
 
-    /** Leave mid-run: rewards for fallen monsters are already saved. */
     fun leaveBattle() {
         battleGen++
         battleState = null
         bossBattle = null
         _battle.value = null
+        _recentEvents.value = emptyList()
     }
 
     fun useHint(): Boolean {
@@ -515,8 +580,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (!_save.value.amuletId.let { Equipment.amuletRevealsLastDigit(it) }) return false
         if (hintUsed || fallen != null) return false
         hintUsed = true
-        // Last digit of the answer; for remainder problems the answer
-        // is the quotient.
         hintDigit = ((problem.answer % 10) + 10) % 10
         emitBattle()
         return true
@@ -538,10 +601,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val quests = _save.value.completedQuests.toMutableSet()
         quests += "main_region_$regionId"
         if (regionId == 2 && runWrong == 0) quests += "mentor_region2_flawless"
+        val stars = when {
+            runWrong == 0 -> 3
+            runWrong <= 2 -> 2
+            else -> 1
+        }
+        _lastRunStars.value = stars
         updateSave {
             it.copy(
                 unlockedRegion = maxOf(it.unlockedRegion, nextRegion ?: it.unlockedRegion),
-                completedQuests = quests
+                completedQuests = quests,
+                starsByRegion = it.starsByRegion +
+                    (regionId.toString() to maxOf(stars, it.starsByRegion[regionId.toString()] ?: 0))
             )
         }
         addRunRecord(runDamage, regionId)
@@ -570,7 +641,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun emitBattle() {
         val region = battleRegion ?: run { _battle.value = null; return }
         val monster = queue.getOrNull(monsterIndex) ?: run { _battle.value = null; return }
-        val isBoss = monster.isBoss
         val hp = battleState?.monsterHp ?: bossBattle?.hp ?: 0
         val maxHp = battleState?.monsterMaxHp ?: bossBattle?.maxHp ?: monster.hp
         val lives = battleState?.lives ?: bossBattle?.lives ?: 0
@@ -583,7 +653,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             monsterIndex = monsterIndex,
             monsterTotal = queue.size,
             monster = monster,
-            isBoss = isBoss,
+            isBoss = monster.isBoss,
             monsterHp = hp,
             monsterMaxHp = maxHp,
             lives = lives,
@@ -601,8 +671,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             strikeOperation = strikeOperation
         )
     }
-
-    // ---- forge ----
 
     fun startForge(swordId: String): Boolean {
         val sword = Equipment.swordById(swordId) ?: return false
@@ -671,8 +739,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelForge() { _forge.value = null }
 
-    // ---- daily challenge ----
-
     fun startDaily(): Boolean {
         val today = todayInMoscow()
         if (!_save.value.daily.canStartToday(today)) {
@@ -680,8 +746,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return false
         }
         updateSave { it.copy(daily = it.daily.startToday(today)) }
-        val difficulty = Training.unlockedDifficulty(_save.value.xp)
-        dailyProblems = generateDailyProblems(difficulty, today)
+        val save = _save.value
+        // Training thresholds honor the balance config (code fallback).
+        val base = TrainingFromConfig.difficulty(_appConfig.value?.balance, save.xp)
+        val totalAttempts = save.attemptsByOp.values.sum()
+        val totalCorrect = save.correctByOp.values.sum()
+        val difficulty = AdaptiveDifficulty.effectiveDifficulty(base, totalAttempts, totalCorrect)
+        dailyStats.clear()
+        dailyProblems = generateAdaptiveList(
+            difficulty = difficulty,
+            operations = ALL_OPERATIONS,
+            count = 10,
+            rng = rng,
+            attemptsByOp = save.attemptsByOp,
+            correctByOp = save.correctByOp
+        )
         dailyShownAtMs = SystemClock.elapsedRealtime()
         _daily.value = DailyUiState(0, dailyProblems.firstOrNull(), 0, 0, false, difficulty)
         return true
@@ -700,19 +779,30 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             checkAnswer(problem, a)
         }
         val elapsed = SystemClock.elapsedRealtime() - dailyShownAtMs
-        // Neutral multipliers, infinite lives: hourglass is not applied.
         val gained = if (correct) dailyChallengeScore(state.difficulty, elapsed) else 0
         val score = state.score + gained
         val correctCount = state.correctCount + if (correct) 1 else 0
+        val opId = problem.operation.id
+        val current = dailyStats[opId] ?: Pair(0, 0)
+        dailyStats[opId] = Pair(current.first + 1, current.second + if (correct) 1 else 0)
         if (state.index >= 9) {
             val today = todayInMoscow()
+            val reward = dailyReward()
             updateSave {
-                it.copy(
-                    gold = it.gold + Economy.dailyReward.gold,
-                    xp = it.xp + Economy.dailyReward.xp,
+                var next = it.copy(
+                    gold = it.gold + reward.gold,
+                    xp = it.xp + reward.xp,
                     completedQuests = it.completedQuests + "herald_daily"
                 )
+                for ((entryOp, pair) in dailyStats) {
+                    next = next.copy(
+                        attemptsByOp = next.attemptsByOp + (entryOp to ((next.attemptsByOp[entryOp] ?: 0) + pair.first)),
+                        correctByOp = next.correctByOp + (entryOp to ((next.correctByOp[entryOp] ?: 0) + pair.second))
+                    )
+                }
+                next
             }
+            dailyStats.clear()
             saveDailyBest(today.toString(), score)
             _daily.value = state.copy(score = score, correctCount = correctCount, finished = true)
         } else {
@@ -745,8 +835,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun bestDaily7Days(): Int = _dailyBest.value.maxOfOrNull { it.second } ?: 0
-
-    // ---- chest ----
 
     fun buyArmor(armorId: String): Boolean {
         val def = Equipment.armorById(armorId) ?: return false
@@ -797,10 +885,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
-    /**
-     * Record chest: 300 gold once, gated by the "chest_record" marker in
-     * completedQuests — :core has no claimed flag for it.
-     */
     fun claimRecordChest(): Boolean {
         if (_save.value.hallOfFame.isEmpty()) {
             _notice.value = R.string.chest_record_empty
@@ -812,7 +896,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         updateSave {
             it.copy(
-                gold = it.gold + Economy.recordChestReward.gold,
+                gold = it.gold + recordChestGold(),
                 completedQuests = it.completedQuests + "chest_record"
             )
         }
@@ -820,24 +904,33 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
-    // ---- haptics ----
+    fun addArenaResult(playerWon: Boolean, @Suppress("UNUSED_PARAMETER") draw: Boolean, ratingDelta: Int, gold: Int, xp: Int) {
+        updateSave {
+            it.copy(
+                gold = it.gold + gold,
+                xp = it.xp + xp,
+                pvpWins = it.pvpWins + if (playerWon) 1 else 0,
+                pvpRating = (it.pvpRating + ratingDelta).coerceAtLeast(0)
+            )
+        }
+    }
 
     private fun vibrator(): Vibrator? =
         getApplication<Application>().getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
 
     fun vibrateCorrect() {
-        if (!_haptics.value) return
+        sfx.correct(settings.value.sfxEnabled)
+        if (!_haptics.value || !settings.value.hapticsEnabled) return
         vibrator()?.takeIf { it.hasVibrator() }
             ?.vibrate(VibrationEffect.createOneShot(60, VibrationEffect.DEFAULT_AMPLITUDE))
     }
 
     fun vibrateWrong() {
-        if (!_haptics.value) return
+        sfx.wrong(settings.value.sfxEnabled)
+        if (!_haptics.value || !settings.value.hapticsEnabled) return
         vibrator()?.takeIf { it.hasVibrator() }
             ?.vibrate(VibrationEffect.createOneShot(180, VibrationEffect.DEFAULT_AMPLITUDE))
     }
-
-    // ---- small parsers for app-side DataStore keys ----
 
     private fun parseDailyBest(raw: String?): List<Pair<String, Int>> {
         if (raw.isNullOrBlank()) return emptyList()

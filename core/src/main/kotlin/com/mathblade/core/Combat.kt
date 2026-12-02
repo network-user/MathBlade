@@ -78,6 +78,11 @@ enum class CombatAnimationState {
  * One battle against a regular monster: hero lives vs monster HP.
  * Damage parameters are fixed for the battle; [answerCorrect] takes the
  * per-problem type bonus (school bonus of the equipped sword).
+ *
+ * [eventSink] receives combat events (GameEventBus::post to feed the
+ * shared bus); null keeps the state silent, which is what the existing
+ * tests and legacy call sites rely on. Regular monsters do not carry
+ * their id here, so "monster defeated" for them is posted by the caller.
  */
 class BattleState(
     val maxLives: Int,
@@ -86,7 +91,8 @@ class BattleState(
     val swordMultiplier: Double = 1.0,
     val speedCap: Double = 1.6,
     val preciseBonus: Int = 0,
-    initialLives: Int = maxLives
+    initialLives: Int = maxLives,
+    val eventSink: ((GameEvent) -> Unit)? = null
 ) {
     var lives: Int = initialLives.coerceIn(0, maxLives)
         private set
@@ -114,11 +120,13 @@ class BattleState(
         } else {
             CombatAnimationState.HERO_ATTACK
         }
+        eventSink?.invoke(GameEvent.DamageDealt(breakdown.total, monsterHp))
         return breakdown
     }
 
     fun answerWrong() {
         lives = (lives - 1).coerceAtLeast(0)
         currentAnimation = CombatAnimationState.HERO_HURT
+        eventSink?.invoke(GameEvent.HeroHurt(lives))
     }
 }

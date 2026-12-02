@@ -541,7 +541,7 @@ class CoreRulesTest {
     @Test
     fun `unknown version or broken json resets without throwing`() {
         val json = serialize(SaveData(gold = 50))
-        val wrongVersion = json.replace("\"version\":1", "\"version\":99")
+        val wrongVersion = json.replace("\"version\":2", "\"version\":99")
         val reset1 = deserialize(wrongVersion)
         assertTrue(reset1.wasReset)
         assertEquals(SaveData(), reset1.save)

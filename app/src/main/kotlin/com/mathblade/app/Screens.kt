@@ -1,6 +1,7 @@
 package com.mathblade.app
 import com.mathblade.R
 
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -529,9 +530,15 @@ fun HallScreen(vm: GameViewModel, navController: NavController) {
 
 // ---- Settings ----
 
+/**
+ * Full settings screen: music, sfx, haptics, camera shake, effects
+ * quality, language (applied by recreating the activity so the
+ * attachBaseContext override picks the stored locale) and save reset.
+ */
 @Composable
 fun SettingsScreen(vm: GameViewModel, navController: NavController) {
-    val haptics by vm.hapticsEnabled.collectAsState()
+    val settings by vm.settings.collectAsState()
+    val context = LocalContext.current
     var showResetDialog by remember { mutableStateOf(false) }
 
     if (showResetDialog) {
@@ -556,21 +563,84 @@ fun SettingsScreen(vm: GameViewModel, navController: NavController) {
 
     FullscreenBackground(R.drawable.bg_camp) {
         ScreenColumn(R.string.settings_title, onBack = { navController.popBackStack() }) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text = stringResource(R.string.settings_haptics))
-                    Text(
-                        text = stringResource(R.string.settings_haptics_desc),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = GameColors.muted
-                    )
-                }
-                Switch(checked = haptics, onCheckedChange = { vm.setHaptics(it) })
+            SettingSwitch(
+                titleRes = R.string.settings_music,
+                descRes = R.string.settings_music_desc,
+                checked = settings.musicEnabled,
+                onChange = { vm.setMusic(it) }
+            )
+            SettingSwitch(
+                titleRes = R.string.settings_sfx,
+                descRes = R.string.settings_sfx_desc,
+                checked = settings.sfxEnabled,
+                onChange = { vm.setSfx(it) }
+            )
+            SettingSwitch(
+                titleRes = R.string.settings_haptics,
+                descRes = R.string.settings_haptics_desc,
+                checked = settings.hapticsEnabled,
+                onChange = { vm.setHapticsSetting(it) }
+            )
+            SettingSwitch(
+                titleRes = R.string.settings_camera_shake,
+                descRes = R.string.settings_camera_shake_desc,
+                checked = settings.cameraShakeEnabled,
+                onChange = { vm.setCameraShake(it) }
+            )
+
+            SectionTitle(stringResource(R.string.settings_effects_quality))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsChip(
+                    label = stringResource(R.string.settings_effects_quality_low),
+                    selected = settings.effectsQuality == EffectsQuality.LOW,
+                    onClick = { vm.setEffectsQuality(EffectsQuality.LOW) },
+                    modifier = Modifier.weight(1f)
+                )
+                SettingsChip(
+                    label = stringResource(R.string.settings_effects_quality_medium),
+                    selected = settings.effectsQuality == EffectsQuality.MEDIUM,
+                    onClick = { vm.setEffectsQuality(EffectsQuality.MEDIUM) },
+                    modifier = Modifier.weight(1f)
+                )
+                SettingsChip(
+                    label = stringResource(R.string.settings_effects_quality_high),
+                    selected = settings.effectsQuality == EffectsQuality.HIGH,
+                    onClick = { vm.setEffectsQuality(EffectsQuality.HIGH) },
+                    modifier = Modifier.weight(1f)
+                )
             }
+
+            SectionTitle(stringResource(R.string.settings_language))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsChip(
+                    label = stringResource(R.string.settings_language_system),
+                    selected = settings.language == AppLanguage.SYSTEM,
+                    onClick = {
+                        vm.setLanguage(AppLanguage.SYSTEM)
+                        (context as? ComponentActivity)?.recreate()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                SettingsChip(
+                    label = stringResource(R.string.settings_language_ru),
+                    selected = settings.language == AppLanguage.RU,
+                    onClick = {
+                        vm.setLanguage(AppLanguage.RU)
+                        (context as? ComponentActivity)?.recreate()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                SettingsChip(
+                    label = stringResource(R.string.settings_language_en),
+                    selected = settings.language == AppLanguage.EN,
+                    onClick = {
+                        vm.setLanguage(AppLanguage.EN)
+                        (context as? ComponentActivity)?.recreate()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
             Spacer(modifier = Modifier.height(24.dp))
             Text(text = stringResource(R.string.settings_reset))
             Text(
@@ -584,6 +654,48 @@ fun SettingsScreen(vm: GameViewModel, navController: NavController) {
                 modifier = Modifier.fillMaxWidth()
             ) { Text(stringResource(R.string.settings_reset)) }
         }
+    }
+}
+
+@Composable
+private fun SettingSwitch(
+    titleRes: Int,
+    descRes: Int,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = stringResource(titleRes))
+            Text(
+                text = stringResource(descRes),
+                style = MaterialTheme.typography.bodyMedium,
+                color = GameColors.muted
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun SettingsChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+            containerColor = if (selected) Color(0xFFD9A441) else Color(0xFF2A241C),
+            contentColor = if (selected) Color.Black else Color(0xFFF2EAD8)
+        )
+    ) {
+        Text(label)
     }
 }
 

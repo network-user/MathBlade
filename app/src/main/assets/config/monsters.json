@@ -1,0 +1,78 @@
+{
+  "regions": [
+    {
+      "id": 1,
+      "nameId": "region_outskirts",
+      "difficulty": "EASY",
+      "monsters": [
+        {"id": "slime_add", "regionId": 1, "operation": "add", "hp": 60, "gold": 25, "xp": 25, "boss": false, "phases": 1},
+        {"id": "wolf_sub", "regionId": 1, "operation": "sub", "hp": 60, "gold": 25, "xp": 25, "boss": false, "phases": 1}
+      ],
+      "boss": {"id": "ancient_slime", "regionId": 1, "operation": "add", "hp": 340, "gold": 100, "xp": 100, "boss": true, "phases": 3},
+      "bossPhasePlan": [
+        {"operation": "add", "difficulty": "EASY"},
+        {"operation": "add", "difficulty": "EASY"},
+        {"operation": "sub", "difficulty": "MEDIUM"}
+      ]
+    },
+    {
+      "id": 2,
+      "nameId": "region_trade_route",
+      "difficulty": "MEDIUM",
+      "monsters": [
+        {"id": "bat_mul", "regionId": 2, "operation": "mul", "hp": 100, "gold": 40, "xp": 40, "boss": false, "phases": 1},
+        {"id": "tax_div", "regionId": 2, "operation": "div", "hp": 100, "gold": 40, "xp": 40, "boss": false, "phases": 1},
+        {"id": "usurer_pct", "regionId": 2, "operation": "percent", "hp": 100, "gold": 40, "xp": 40, "boss": false, "phases": 1}
+      ],
+      "boss": {"id": "caravan_master", "regionId": 2, "operation": "mul", "hp": 360, "gold": 140, "xp": 140, "boss": true, "phases": 3},
+      "bossPhasePlan": [
+        {"operation": "mul", "difficulty": "MEDIUM"},
+        {"operation": "div", "difficulty": "MEDIUM"},
+        {"operation": "percent", "difficulty": "MEDIUM"}
+      ]
+    },
+    {
+      "id": 3,
+      "nameId": "region_remainder_tower",
+      "difficulty": "MEDIUM",
+      "monsters": [
+        {"id": "golem_rem1", "regionId": 3, "operation": "remainder", "hp": 140, "gold": 55, "xp": 55, "boss": false, "phases": 1},
+        {"id": "golem_rem2", "regionId": 3, "operation": "remainder", "hp": 140, "gold": 55, "xp": 55, "boss": false, "phases": 1}
+      ],
+      "boss": {"id": "remainder_keeper", "regionId": 3, "operation": "remainder", "hp": 380, "gold": 160, "xp": 160, "boss": true, "phases": 3},
+      "bossPhasePlan": [
+        {"operation": "remainder", "difficulty": "MEDIUM"},
+        {"operation": "remainder", "difficulty": "MEDIUM"},
+        {"operation": "remainder", "difficulty": "HARD"}
+      ]
+    },
+    {
+      "id": 4,
+      "nameId": "region_power_ruins",
+      "difficulty": "HARD",
+      "monsters": [
+        {"id": "griffin_pow", "regionId": 4, "operation": "power", "hp": 160, "gold": 70, "xp": 70, "boss": false, "phases": 1},
+        {"id": "root_beast", "regionId": 4, "operation": "sqrt", "hp": 160, "gold": 70, "xp": 70, "boss": false, "phases": 1},
+        {"id": "scribe_combo", "regionId": 4, "operation": "combo", "hp": 160, "gold": 70, "xp": 70, "boss": false, "phases": 1}
+      ],
+      "boss": {"id": "chronicler", "regionId": 4, "operation": "power", "hp": 400, "gold": 180, "xp": 180, "boss": true, "phases": 3},
+      "bossPhasePlan": [
+        {"operation": "power", "difficulty": "HARD"},
+        {"operation": "sqrt", "difficulty": "HARD"},
+        {"operation": "combo", "difficulty": "HARD"}
+      ]
+    },
+    {
+      "id": 5,
+      "nameId": "region_throne_hall",
+      "difficulty": "HARD",
+      "monsters": [],
+      "boss": {"id": "archchancellor", "regionId": 5, "operation": "combo", "hp": 420, "gold": 250, "xp": 250, "boss": true, "phases": 3},
+      "bossPhasePlan": [
+        {"operation": "combo", "difficulty": "HARD"},
+        {"operation": "power", "difficulty": "HARD"},
+        {"operation": "percent", "difficulty": "HARD"}
+      ]
+    }
+  ]
+}
