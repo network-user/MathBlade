@@ -51,6 +51,10 @@ class ArenaPrefs(private val context: Context) {
         }
     }
 
+    suspend fun reset() {
+        context.arenaDataStore.edit { it.clear() }
+    }
+
     suspend fun applyResult(
         botId: String,
         playerWon: Boolean?,

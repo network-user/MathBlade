@@ -334,6 +334,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             dataStore.edit { it.clear() }
             persistSave(SaveData())
+            ArenaPrefs(getApplication<Application>()).reset()
         }
     }
 

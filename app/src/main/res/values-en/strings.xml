@@ -1,4 +1,34 @@
-    <!-- Arena -->
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+<string name="battle_pause">Pause</string>
+<string name="battle_paused_title">Battle paused</string>
+<string name="battle_resume">Resume battle</string>
+<string name="settings_camera_shake">Camera shake</string>
+<string name="settings_camera_shake_desc">Shake the screen on hits</string>
+<string name="settings_effects_quality">Effects quality</string>
+<string name="settings_effects_quality_high">High</string>
+<string name="settings_effects_quality_low">Low</string>
+<string name="settings_effects_quality_medium">Medium</string>
+<string name="settings_language">Language</string>
+<string name="settings_language_en">English</string>
+<string name="settings_language_ru">Russian</string>
+<string name="settings_language_system">System</string>
+<string name="settings_music">Music</string>
+<string name="settings_music_desc">Background music</string>
+<string name="settings_sfx">Sound effects</string>
+<string name="settings_sfx_desc">Game sounds</string>
+<string name="victory_perfect">Flawless!</string>
+    <string name="boss_intro_1">The Ancient Slime blocks your path!</string>
+    <string name="boss_intro_2">The Caravan Master stands in your way!</string>
+    <string name="boss_intro_3">The Remainder Keeper challenges you!</string>
+    <string name="boss_intro_4">The Chronicler begins the final chapter!</string>
+    <string name="boss_intro_5">The Archchancellor awaits at the throne!</string>
+    <string name="boss_outro_1">The Ancient Slime is defeated; the outskirts are clear.</string>
+    <string name="boss_outro_2">The trade route is open again.</string>
+    <string name="boss_outro_3">The Tower of Remainder holds no more secrets.</string>
+    <string name="boss_outro_4">The battle chronicle is complete.</string>
+    <string name="boss_outro_5">The throne hall is free.</string>
+<!-- Arena -->
     <string name="camp_arena">Arena</string>
     <string name="camp_deck">Cards</string>
     <string name="arena_title">Arena</string>
@@ -46,3 +76,4 @@
     <string name="arena_card_is_unit">Unit</string>
     <string name="arena_card_is_spell">Spell or building</string>
     <string name="arena_card_locked">Unlocks after region %1$d</string>
+</resources>

@@ -62,5 +62,5 @@ class SfxEngine {
     fun victory(enabled: Boolean) = tone(ToneGenerator.TONE_PROP_BEEP2, 350, enabled)
 
     /** Low tone: defeat. */
-    fun defeat(enabled: Boolean) = tone(ToneGenerator.TONE_SUP_RINGBACKTONE, 400, enabled)
+    fun defeat(enabled: Boolean) = tone(ToneGenerator.TONE_SUP_BUSY, 400, enabled)
 }

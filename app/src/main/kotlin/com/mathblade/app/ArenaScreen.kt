@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +51,7 @@ import com.mathblade.core.ArenaCatalog
 import com.mathblade.core.ArenaLane
 import com.mathblade.core.ArenaSide
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 private val ArenaInk = Color(0xFF12100C)
@@ -191,6 +193,7 @@ fun ArenaMatchScreen(vm: GameViewModel, navController: androidx.navigation.NavCo
     var answer by remember { mutableStateOf("") }
     var quotient by remember { mutableStateOf("") }
     var remainder by remember { mutableStateOf("") }
+    var selectedLane by remember { mutableStateOf(ArenaLane.TOP) }
     var showResultDone by remember { mutableStateOf(false) }
 
     LaunchedEffect(controller) {
@@ -267,7 +270,7 @@ fun ArenaMatchScreen(vm: GameViewModel, navController: androidx.navigation.NavCo
             val pendingData = snapshot.problem
             if (pendingData != null) {
                 ProblemPanel(
-                    problemText = formatProblem(navController.context.asContext(), pendingData),
+                    problemText = formatProblem(navController.asContext(), pendingData),
                     laneName = stringResource(
                         if (snapshot.selectedLane == ArenaLane.TOP) R.string.arena_line_top else R.string.arena_line_bottom
                     ),
@@ -293,13 +296,11 @@ fun ArenaMatchScreen(vm: GameViewModel, navController: androidx.navigation.NavCo
                 HandRow(
                     hand = snapshot.hand,
                     mana = snapshot.manaPlayer,
-                    onPick = { idx -> controller.selectCard(idx, snapshot.selectedLane ?: ArenaLane.TOP) }
+                    onPick = { idx -> controller.selectCard(idx, selectedLane) }
                 )
                 LineChooser(
-                    selected = snapshot.selectedLane,
-                    onSelect = { lane ->
-                        // Line chosen while a card is picked: re-lock pending on the new lane.
-                    }
+                    selected = selectedLane,
+                    onSelect = { lane -> selectedLane = lane }
                 )
             }
         }
@@ -528,12 +529,22 @@ private fun HandRow(hand: List<String>, mana: Double, onPick: (Int) -> Unit) {
     }
 }
 
-/** Two buttons picking the deployment lane while a problem is pending. */
+/** Two buttons for choosing the deployment lane. */
 @Composable
 private fun LineChooser(selected: ArenaLane?, onSelect: (ArenaLane) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-        Text(stringResource(R.string.arena_line_top), modifier = Modifier.weight(1f), color = ArenaMuted)
-        Text(stringResource(R.string.arena_line_bottom), modifier = Modifier.weight(1f), color = ArenaMuted)
+        OutlinedButton(onClick = { onSelect(ArenaLane.TOP) }, modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.arena_line_top),
+                color = if (selected == ArenaLane.TOP) ArenaGold else ArenaMuted
+            )
+        }
+        OutlinedButton(onClick = { onSelect(ArenaLane.BOTTOM) }, modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.arena_line_bottom),
+                color = if (selected == ArenaLane.BOTTOM) ArenaGold else ArenaMuted
+            )
+        }
     }
 }
 
@@ -621,6 +632,7 @@ private fun ProblemPanel(
 fun ArenaDeckScreen(vm: GameViewModel, navController: androidx.navigation.NavController) {
     val unlockedRegion = vm.save.collectAsState().value.unlockedRegion
     val arenaPrefs = remember { ArenaPrefs(navController.context) }
+    val scope = rememberCoroutineScope()
     val current by produceState<List<String>>(initialValue = emptyList()) {
         val saved = arenaPrefs.currentDeck()
         value = if (saved.isEmpty()) ArenaCatalog.DEFAULT_DECK else saved
@@ -690,7 +702,7 @@ fun ArenaDeckScreen(vm: GameViewModel, navController: androidx.navigation.NavCon
                         Text(
                             text = when {
                                 unlockedCard -> stringResource(
-                                    if (card.kind == ArenaCardKind.SPELL) R.string.arena_card_is_spell else R.string.arena_card_is_unit
+                                    if (card.kind == ArenaCardKind.UNIT) R.string.arena_card_is_unit else R.string.arena_card_is_spell
                                 ) + " · " + stringResource(com.mathblade.core.Operation.ADD.let { operationNameRes(card.operation) })
                                 else -> stringResource(R.string.arena_card_locked, card.unlockRegion)
                             },
@@ -702,7 +714,12 @@ fun ArenaDeckScreen(vm: GameViewModel, navController: androidx.navigation.NavCon
             Spacer(modifier = Modifier.height(12.dp))
             Button(
                 onClick = {
-                    if (selection.size == 8) navController.popBackStack()
+                    if (selection.size == 8) {
+                        scope.launch {
+                            arenaPrefs.saveDeck(selection)
+                            navController.popBackStack()
+                        }
+                    }
                 },
                 enabled = selection.size == 8,
                 modifier = Modifier.fillMaxWidth()

@@ -35,6 +35,24 @@ fun regionNameRes(regionId: Int): Int = when (regionId) {
     else -> R.string.region_outskirts
 }
 
+fun bossIntroRes(regionId: Int): Int = when (regionId) {
+    1 -> R.string.boss_intro_1
+    2 -> R.string.boss_intro_2
+    3 -> R.string.boss_intro_3
+    4 -> R.string.boss_intro_4
+    5 -> R.string.boss_intro_5
+    else -> R.string.boss_intro_1
+}
+
+fun bossOutroRes(regionId: Int): Int = when (regionId) {
+    1 -> R.string.boss_outro_1
+    2 -> R.string.boss_outro_2
+    3 -> R.string.boss_outro_3
+    4 -> R.string.boss_outro_4
+    5 -> R.string.boss_outro_5
+    else -> R.string.boss_outro_1
+}
+
 fun monsterNameRes(monsterId: String): Int = when (monsterId) {
     "slime_add" -> R.string.monster_slime_add
     "wolf_sub" -> R.string.monster_wolf_sub
