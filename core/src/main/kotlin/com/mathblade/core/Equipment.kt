@@ -138,7 +138,7 @@ object Forge {
         forgeLevels: Map<String, Int>
     ): ForgeSuccessResult? {
         val currentLevel = forgeLevels[sword.id] ?: 0
-        if (targetLevel <= currentLevel || targetLevel > MAX_LEVEL) return null
+        if (currentLevel !in 0 until MAX_LEVEL || targetLevel != currentLevel + 1) return null
         val price = forgePrice(sword, currentLevel)
         if (!canAfford(gold, price)) return null
         val newLevels = forgeLevels + (sword.id to targetLevel)

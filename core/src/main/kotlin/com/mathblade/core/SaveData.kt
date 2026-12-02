@@ -142,7 +142,7 @@ private fun stringIntMap(value: Any?): Map<String, Int>? {
  */
 fun deserialize(json: String): SaveLoadResult {
     return try {
-        val parsed = JsonParser(json).parseValue()
+        val parsed = JsonParser(json).parseDocument()
         val map = parsed as? Map<*, *> ?: return SaveLoadResult(SaveData(), true)
         val version = (map["version"] as? Number)?.toInt()
         if (version != 1 && version != SaveData.CURRENT_VERSION) {
@@ -226,6 +226,13 @@ internal fun escapeJson(value: String): String {
 /** Minimal JSON parser: objects, arrays, strings, numbers, booleans, null. */
 internal class JsonParser(private val text: String) {
     private var pos: Int = 0
+
+    fun parseDocument(): Any? {
+        val value = parseValue()
+        skipWs()
+        if (pos != text.length) error("trailing input")
+        return value
+    }
 
     fun parseValue(): Any? {
         skipWs()

@@ -67,6 +67,14 @@ class CoreMigrationTest {
     }
 
     @Test
+    fun `trailing garbage resets save without throwing`() {
+        val json = serialize(SaveData(gold = 50)) + " trailing"
+        val result = deserialize(json)
+        assertTrue(result.wasReset)
+        assertEquals(SaveData(), result.save)
+    }
+
+    @Test
     fun `new fields survive a broken-input reset`() {
         val reset = deserialize("")
         assertTrue(reset.wasReset)

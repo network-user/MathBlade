@@ -440,6 +440,15 @@ class CoreRulesTest {
     }
 
     @Test
+    fun `forge can only advance one level per success`() {
+        val rusty = Equipment.swordById("rusty")!!
+        assertEquals(null, Forge.applyForgeSuccess(10_000, rusty, 5, emptyMap()))
+        val firstLevel = Forge.applyForgeSuccess(10_000, rusty, 1, emptyMap())
+        assertEquals(1, firstLevel?.newForgeLevels?.get("rusty"))
+        assertEquals(null, Forge.applyForgeSuccess(10_000, rusty, 3, mapOf("rusty" to 1)))
+    }
+
+    @Test
     fun `forge success needs 5 correct, failure at 3 wrong`() {
         var attempt = Forge.startForge("rusty", 0)!!
         repeat(4) { attempt = Forge.recordForgeAnswer(attempt, true) }

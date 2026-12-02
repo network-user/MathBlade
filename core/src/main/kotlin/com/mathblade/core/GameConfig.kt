@@ -157,7 +157,7 @@ object GameConfig {
     /** Returns null on any structural or value problem; never throws. */
     fun parseWorld(json: String): WorldConfig? {
         return try {
-            val parsed = JsonParser(json).parseValue()
+            val parsed = JsonParser(json).parseDocument()
             val root = mapOf(parsed) ?: return null
             val regions = mutableListOf<RegionConfig>()
             for (item in listOf(root["regions"])) {
@@ -181,7 +181,7 @@ object GameConfig {
 
     fun parseRewards(json: String): RewardsConfig? {
         return try {
-            val root = mapOf(JsonParser(json).parseValue()) ?: return null
+            val root = mapOf(JsonParser(json).parseDocument()) ?: return null
             val daily = parseReward(mapOf(root["daily"]) ?: return null) ?: return null
             val chest = parseReward(mapOf(root["recordChest"]) ?: return null) ?: return null
             val errand = parseReward(mapOf(root["errand"]) ?: return null) ?: return null
@@ -246,7 +246,7 @@ object GameConfig {
 
     fun parseBalance(json: String): BalanceConfig? {
         return try {
-            val root = mapOf(JsonParser(json).parseValue()) ?: return null
+            val root = mapOf(JsonParser(json).parseDocument()) ?: return null
             val difficulties = mutableListOf<DifficultyConfig>()
             for (item in listOf(root["difficulties"])) {
                 val map = mapOf(item) ?: return null
@@ -313,7 +313,7 @@ object GameConfig {
 
     fun parseQuestTypes(json: String): QuestTypesConfig? {
         return try {
-            val root = mapOf(JsonParser(json).parseValue()) ?: return null
+            val root = mapOf(JsonParser(json).parseDocument()) ?: return null
             val main = parseIdList(root, "mainQuests") ?: return null
             val side = parseIdList(root, "sideQuests") ?: return null
             val contracts = parseIdList(root, "contracts") ?: return null

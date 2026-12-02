@@ -12,6 +12,39 @@ class CoreArenaTest {
     private fun match(): ArenaMatch =
         ArenaMatch(seed = 42L, botProfileId = "bot_apprentice", playerDeck = ArenaCatalog.DEFAULT_DECK, 1000, 950)
 
+    private fun unitMatch(): ArenaMatch =
+        ArenaMatch(
+            seed = 42L,
+            botProfileId = "bot_apprentice",
+            playerDeck = listOf(
+                "sprinter", "recruit", "marksman", "bomber",
+                "sprinter", "recruit", "marksman", "bomber"
+            ),
+            playerRating = 1000,
+            botRating = 950
+        )
+
+    @Test
+    fun `arena DPS is independent of simulation step size`() {
+        fun totalDamage(stepMs: Long): Int {
+            var remainder = 0L
+            var total = 0
+            var elapsed = 0L
+            while (elapsed < 1000L) {
+                val dt = minOf(stepMs, 1000L - elapsed)
+                val step = nextDpsStep(26, dt, remainder)
+                total += step.damage
+                remainder = step.remainder
+                elapsed += dt
+            }
+            return total
+        }
+
+        assertEquals(26, totalDamage(16))
+        assertEquals(26, totalDamage(33))
+        assertEquals(26, totalDamage(200))
+    }
+
     @Test
     fun `mana regenerates and caps at ten`() {
         val m = match()
@@ -40,7 +73,7 @@ class CoreArenaTest {
 
     @Test
     fun `fast correct deploys empowered instantly`() {
-        val m = match()
+        val m = unitMatch()
         var idx = 0
         while (!m.selectCard(idx, ArenaLane.TOP) && idx < 3) idx++
         val problem = m.pendingProblem()!!.problem
@@ -55,7 +88,7 @@ class CoreArenaTest {
 
     @Test
     fun `wrong answer deploys weakened and delayed`() {
-        val m = match()
+        val m = unitMatch()
         var idx = 0
         while (!m.selectCard(idx, ArenaLane.BOTTOM) && idx < 3) idx++
         val problem = m.pendingProblem()!!.problem
@@ -65,7 +98,8 @@ class CoreArenaTest {
         assertTrue(m.submitAnswer(wrong, null, null, 1000L))
         m.advance(100)
         assertTrue(m.snapshot().units.none { it.side == ArenaSide.PLAYER && it.cardId == cardSlot && it.maxHp == card.hp })
-        repeat(30) { m.advance(card.summonDelayMs + 1700L) }
+        val ticksToSpawn = ((card.summonDelayMs + 1500L - 100L + 199L) / 200L).toInt()
+        repeat(ticksToSpawn) { m.advance(200L) }
         assertNotNull(m.snapshot().units.firstOrNull { it.side == ArenaSide.PLAYER && it.cardId == cardSlot })
     }
 

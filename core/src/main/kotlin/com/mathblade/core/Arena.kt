@@ -145,7 +145,8 @@ class LiveUnit(
     val heals: Boolean,
     var p: Double,
     var slowUntilMs: Long,
-    var charged: Boolean
+    var charged: Boolean,
+    var dpsRemainder: Long = 0L
 )
 
 class LiveTower(
@@ -158,8 +159,18 @@ class LiveTower(
     val dps: Int,
     val range: Double,
     var shieldHp: Int,
-    var destroyed: Boolean
+    var destroyed: Boolean,
+    var dpsRemainder: Long = 0L
 )
+
+internal data class DpsStep(val damage: Int, val remainder: Long)
+
+/** Preserves fractional DPS across simulation steps instead of rounding each frame. */
+internal fun nextDpsStep(dps: Int, dtMs: Long, remainder: Long): DpsStep {
+    require(dps >= 0 && dtMs >= 0 && remainder in 0L..999L)
+    val scaledDamage = remainder + dps.toLong() * dtMs
+    return DpsStep((scaledDamage / 1000L).toInt(), scaledDamage % 1000L)
+}
 
 class SummonPlan(
     val atMs: Long,
@@ -560,7 +571,9 @@ class ArenaMatch(
                     }.filter { abs(it.p - unit.p) <= unit.range }
                         .minByOrNull { it.hp }
                     if (ally != null) {
-                        ally.hp = min(ally.maxHp, ally.hp + max(1, (unit.dps * dtSec).roundToInt()))
+                        val tick = nextDpsStep(unit.dps, dtMs, unit.dpsRemainder)
+                        unit.dpsRemainder = tick.remainder
+                        if (tick.damage > 0) ally.hp = min(ally.maxHp, ally.hp + tick.damage)
                         acted = true
                     }
                 } else {
@@ -569,7 +582,11 @@ class ArenaMatch(
                     } else {
                         listOf(inRangeUnits.minByOrNull { abs(it.p - unit.p) }!!)
                     }
-                    for (t in damaged) t.hp -= max(1, (unit.dps * dtSec).roundToInt())
+                    val tick = nextDpsStep(unit.dps, dtMs, unit.dpsRemainder)
+                    unit.dpsRemainder = tick.remainder
+                    if (tick.damage > 0) {
+                        for (t in damaged) t.hp -= tick.damage
+                    }
                     acted = true
                 }
             }
@@ -581,7 +598,9 @@ class ArenaMatch(
                     else -> null
                 }
                 if (towerTarget != null) {
-                    applyTowerDamage(towerTarget, max(1, (unit.dps * dtSec).roundToInt()))
+                    val tick = nextDpsStep(unit.dps, dtMs, unit.dpsRemainder)
+                    unit.dpsRemainder = tick.remainder
+                    if (tick.damage > 0) applyTowerDamage(towerTarget, tick.damage)
                     acted = true
                 }
             }
@@ -594,7 +613,6 @@ class ArenaMatch(
     }
 
     private fun simulateTowers(dtMs: Long) {
-        val dtSec = dtMs / 1000.0
         for (tower in towers) {
             if (tower.destroyed) continue
             val enemies = units.filter { it.side != tower.side && it.hp > 0 }
@@ -609,7 +627,9 @@ class ArenaMatch(
             }
             val towerP = if (tower.side == ArenaSide.PLAYER) 0.28 else 0.72
             targets.minByOrNull { abs(it.p - towerP) }?.let {
-                it.hp -= max(1, (tower.dps * dtSec).roundToInt())
+                val tick = nextDpsStep(tower.dps, dtMs, tower.dpsRemainder)
+                tower.dpsRemainder = tick.remainder
+                if (tick.damage > 0) it.hp -= tick.damage
             }
         }
     }
@@ -746,7 +766,7 @@ fun serializeArenaState(match: ArenaMatch, snapshot: ArenaSnapshot): String {
 
 fun deserializeArenaState(json: String): ArenaSnapshot? {
     return try {
-        val root = JsonParser(json).parseValue() as? Map<*, *> ?: return null
+        val root = JsonParser(json).parseDocument() as? Map<*, *> ?: return null
         val units = (root["units"] as? List<*>).orEmpty().mapNotNull { item ->
             val m = item as? Map<*, *> ?: return@mapNotNull null
             ArenaSnapshot.UnitView(
