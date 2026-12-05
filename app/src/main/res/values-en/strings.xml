@@ -49,13 +49,13 @@
     <string name="arena_history_empty">No matches yet</string>
     <string name="arena_vs">You vs %1$s</string>
     <string name="arena_time">Left: %1$d s</string>
-    <string name="arena_deploy_hint">Pick a card — then a lane and the problem</string>
+    <string name="arena_deploy_hint">Pick a card вЂ” then a lane and the problem</string>
     <string name="arena_deploy">Deploy</string>
-    <string name="arena_problem">Lane: %1$s · solve the problem</string>
+    <string name="arena_problem">Lane: %1$s В· solve the problem</string>
     <string name="arena_line_top">Top lane</string>
     <string name="arena_line_bottom">Bottom lane</string>
     <string name="arena_choose_lane">Choose a lane</string>
-    <string name="arena_combo">COMBO ×%1$d</string>
+    <string name="arena_combo">COMBO Г—%1$d</string>
     <string name="arena_win">Victory!</string>
     <string name="arena_lose">Defeat</string>
     <string name="arena_draw">Draw</string>
@@ -76,4 +76,316 @@
     <string name="arena_card_is_unit">Unit</string>
     <string name="arena_card_is_spell">Spell or building</string>
     <string name="arena_card_locked">Unlocks after region %1$d</string>
+    <!-- Math reasoning visualization -->
+    <string name="math_visual_title">How to solve</string>
+    <string name="math_mastery_bonus">Mastery: +%1$d%% damage</string>
+    <string name="reason_decompose">Split</string>
+    <string name="reason_regroup">Group</string>
+    <string name="reason_reduce">Simplify</string>
+    <string name="reason_check">Check</string>
+    <string name="reason_final">Answer</string>
+    <string name="hint_add_breaking">Split the second number into tens and ones</string>
+    <string name="hint_sub_counting">Count up from the subtrahend to the minuend</string>
+    <string name="hint_mul_place">Multiply by place values and add the results</string>
+    <string name="hint_div_sharing">Share into equal groups, then check by multiplying</string>
+    <string name="hint_remainder_left">Find the quotient, then get the remainder by subtraction</string>
+    <string name="hint_power_growth">Build the power step by step, multiplying by the base</string>
+    <string name="hint_sqrt_nearest">Find the nearest square below and verify</string>
+    <string name="hint_percent_ten">Ten percent is the number without its last digit</string>
+    <string name="hint_combo_steps">Do the inner operation first, then multiply</string>
+
+    <!-- General -->
+    <string name="app_name">Blade of Reckoning</string>
+    <string name="common_back">Back</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_close">Close</string>
+    <string name="common_continue">Continue</string>
+    <string name="common_to_camp">To camp</string>
+    <string name="common_next">Next</string>
+    <string name="common_start">Start</string>
+    <string name="common_ok">Got it</string>
+    <string name="common_yes">Yes</string>
+    <string name="common_no">No</string>
+    <string name="common_loading">LoadingвЂ¦</string>
+    <string name="common_gold">Gold: %1$d</string>
+    <string name="common_xp">XP: %1$d</string>
+    <string name="common_level_short">Lv. %1$d</string>
+    <string name="heart_symbol">в™Ґ</string>
+    <string name="notice_not_enough_gold">Not enough gold</string>
+    <string name="notice_bought">Purchased</string>
+    <string name="notice_equipped">Equipped</string>
+    <string name="notice_saved">Saved</string>
+
+    <!-- Camp -->
+    <string name="camp_title">Camp</string>
+    <string name="camp_hero_title">Title: %1$s</string>
+    <string name="camp_gold_label">Gold</string>
+    <string name="camp_xp_label">XP</string>
+    <string name="camp_current_quest">Current quest</string>
+    <string name="camp_no_quest">All quests complete</string>
+    <string name="camp_regions">Regions</string>
+    <string name="camp_region_locked">Locked</string>
+    <string name="camp_region_open">Open</string>
+    <string name="camp_region_boss">Boss: %1$s</string>
+    <string name="camp_gate">Gate</string>
+    <string name="camp_gate_desc">Fight the monsters of a region</string>
+    <string name="camp_forge">Forge</string>
+    <string name="camp_forge_desc">Temper your sword with five correct answers</string>
+    <string name="camp_board">Notice board</string>
+    <string name="camp_board_desc">Quests, errands and contracts</string>
+    <string name="camp_chest"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="camp_chest_desc">Swords, armor and amulets</string>
+    <string name="camp_hall">Hall of Fame</string>
+    <string name="camp_hall_desc">Best runs and the weekly tournament</string>
+    <string name="camp_daily">Daily challenge</string>
+    <string name="camp_daily_desc">Ten problems, one attempt per day</string>
+    <string name="camp_settings">Settings</string>
+    <string name="camp_settings_desc">Haptics and save reset</string>
+    <string name="camp_choose_region">Choose a region</string>
+
+    <!-- Regions -->
+    <string name="region_outskirts">Reckoning Outskirts</string>
+    <string name="region_trade_route">Trade Route</string>
+    <string name="region_remainder_tower">Tower of Remainder</string>
+    <string name="region_power_ruins">Ruins of Powers</string>
+    <string name="region_throne_hall">Throne Hall</string>
+
+    <!-- Difficulty -->
+    <string name="difficulty_easy">Easy</string>
+    <string name="difficulty_medium">Medium</string>
+    <string name="difficulty_hard">Hard</string>
+
+    <!-- Operations -->
+    <string name="operation_add">Addition</string>
+    <string name="operation_sub">Subtraction</string>
+    <string name="operation_mul">Multiplication</string>
+    <string name="operation_div">Division</string>
+    <string name="operation_remainder">Remainder division</string>
+    <string name="operation_power">Powers</string>
+    <string name="operation_sqrt">Roots</string>
+    <string name="operation_percent">Percentages</string>
+    <string name="operation_combo">Combos</string>
+
+    <!-- Monsters -->
+    <string name="monster_slime_add">Slime</string>
+    <string name="monster_wolf_sub">Wolf</string>
+    <string name="monster_bat_mul">Bat</string>
+    <string name="monster_tax_div">Tax collector</string>
+    <string name="monster_usurer_pct">Usurer</string>
+    <string name="monster_golem_rem1">Remainder golem</string>
+    <string name="monster_golem_rem2">Remainder golem</string>
+    <string name="monster_griffin_pow">Griffin of powers</string>
+    <string name="monster_root_beast">Root beast</string>
+    <string name="monster_scribe_combo">Combo scribe</string>
+    <string name="monster_ancient_slime">Ancient Slime</string>
+    <string name="monster_caravan_master">Caravan Master</string>
+    <string name="monster_remainder_keeper">Remainder Keeper</string>
+    <string name="monster_chronicler">Chronicler</string>
+    <string name="monster_archchancellor">Archchancellor</string>
+    <string name="monster_boss_label">Boss</string>
+    <string name="monster_unknown">Unknown enemy</string>
+
+    <!-- Swords -->
+    <string name="sword_rusty">Rusty Sword</string>
+    <string name="sword_rusty_desc">An old blade from a wandering accountant.</string>
+    <string name="sword_apprentice"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="sword_apprentice_desc">A light blade forged in the Reckoning Outskirts.</string>
+    <string name="sword_caravan">Caravan Sword</string>
+    <string name="sword_caravan_desc">Strong against multiplication, division and percentages.</string>
+    <string name="sword_remainder">Sword of Remainder</string>
+    <string name="sword_remainder_desc">Strong against remainder division.</string>
+    <string name="sword_archmage"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="sword_archmage_desc">Precise strike: +8 damage on a quick answer.</string>
+    <string name="sword_multiplier">Multiplier: %1$s</string>
+    <string name="sword_not_owned">Not obtained yet</string>
+    <string name="sword_obtained_region">Obtained in region %1$d</string>
+
+    <!-- Armor -->
+    <string name="armor_canvas">Canvas Jacket</string>
+    <string name="armor_canvas_desc">Three lives. Issued at the start of the journey.</string>
+    <string name="armor_leather">Leather Armor</string>
+    <string name="armor_leather_desc">Four lives.</string>
+    <string name="armor_chainmail">Chainmail</string>
+    <string name="armor_chainmail_desc">Five lives.</string>
+    <string name="armor_lives">Lives: %1$d</string>
+
+    <!-- Amulets -->
+    <string name="amulet_beads">Beads</string>
+    <string name="amulet_beads_desc">Once per battle, reveals the last digit of the answer.</string>
+    <string name="amulet_hourglass">Hourglass</string>
+    <string name="amulet_hourglass_desc">Time limit increased by 1.25x.</string>
+    <string name="amulet_none">No amulet</string>
+
+    <!-- Titles -->
+    <string name="title_apprentice">Apprentice</string>
+    <string name="title_squire">Squire</string>
+    <string name="title_knight">Knight</string>
+    <string name="title_master">Master</string>
+    <string name="title_archmage">Archmage</string>
+
+    <!-- Quests -->
+    <string name="quest_main_region_1">Clear the Reckoning Outskirts</string>
+    <string name="quest_main_region_2">Clear the Trade Route</string>
+    <string name="quest_main_region_3">Clear the Tower of Remainder</string>
+    <string name="quest_main_region_4">Clear the Ruins of Powers</string>
+    <string name="quest_main_region_5">Defeat the Archchancellor</string>
+    <string name="quest_forge_level1">Temper your sword to level 1</string>
+    <string name="quest_herald_daily">Complete the daily challenge</string>
+    <string name="quest_treasurer_500">Accumulate 500 gold</string>
+    <string name="quest_mentor_region2_flawless">Clear the Trade Route without mistakes</string>
+    <string name="quest_log_title">Quest log</string>
+    <string name="quest_main_title">Main quests</string>
+    <string name="quest_side_title">Side quests</string>
+    <string name="quest_done">Completed</string>
+    <string name="quest_active">Active</string>
+    <string name="quest_contracts_title">Contracts</string>
+    <string name="contract_streak15">15 correct answers in a row</string>
+    <string name="contract_fast10easy">10 easy problems in under 90 seconds</string>
+    <string name="contract_duel_boss">Defeat a boss starting the battle with one life</string>
+    <string name="contract_reward">Reward: 150 gold</string>
+
+    <!-- Daily errands -->
+    <string name="errand_defeat_school"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="errand_solve_10">Solve 10 problems</string>
+    <string name="errand_flawless_battle">Win a battle without mistakes</string>
+    <string name="errand_upgrade_sword">Upgrade a sword at the forge</string>
+    <string name="errand_finish_daily">Complete the daily challenge</string>
+
+    <!-- Problems -->
+    <string name="problem_add">%1$d + %2$d = ?</string>
+    <string name="problem_sub">%1$d в€’ %2$d = ?</string>
+    <string name="problem_mul">%1$d Г— %2$d = ?</string>
+    <string name="problem_div">%1$d Г· %2$d = ?</string>
+    <string name="problem_remainder">%1$d Г· %2$d = ?</string>
+    <string name="problem_remainder_hint">Quotient and remainder - two fields</string>
+    <string name="problem_power2">%1$dВІ = ?</string>
+    <string name="problem_power3">%1$dВі = ?</string>
+    <string name="problem_sqrt">в€љ%1$d = ?</string>
+    <string name="problem_percent">%2$d%% of %1$d = ?</string>
+    <string name="problem_combo_add">(%1$d + %2$d) Г— %3$d = ?</string>
+    <string name="problem_combo_sub">(%1$d в€’ %2$d) Г— %3$d = ?</string>
+
+    <!-- Battle -->
+    <string name="battle_title">Battle</string>
+    <string name="battle_enemy_hp">%1$d / %2$d</string>
+    <string name="battle_hero_lives"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="battle_answer_label">Your answer</string>
+    <string name="battle_quotient_label">Quotient</string>
+    <string name="battle_remainder_label">Remainder</string>
+    <string name="battle_answer_button">Answer</string>
+    <string name="battle_correct">Correct!</string>
+    <string name="battle_wrong">Wrong - minus one life</string>
+    <string name="battle_life_lost">Life lost</string>
+    <string name="battle_damage_dealt">Damage: %1$d</string>
+    <string name="battle_hint_button">Hint</string>
+    <string name="battle_hint_text">Last digit of the answer: %1$d</string>
+    <string name="battle_hint_used">Hint already used in this battle</string>
+    <string name="battle_fallen_title">%1$s has fallen!</string>
+    <string name="battle_fallen_reward">Gold +%1$d, XP +%2$d</string>
+    <string name="battle_next_monster">Next monster</string>
+    <string name="battle_boss_phase">Phase %1$d</string>
+    <string name="battle_phase_changed">The boss switched schools!</string>
+    <string name="battle_monster_counter">Monster %1$d of %2$d</string>
+    <string name="battle_school_label">School: %1$s</string>
+    <string name="battle_difficulty_label">Difficulty: %1$s</string>
+    <string name="battle_exit_title">Leave the battle?</string>
+    <string name="battle_exit_text"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="battle_exit_confirm">Leave</string>
+    <string name="battle_exit_stay">Stay</string>
+    <string name="battle_empty_answer">Enter an answer</string>
+
+    <!-- Death and victory -->
+    <string name="death_title">Run over</string>
+    <string name="death_text">The hero has fallen in battle. Gold and XP from defeated monsters are kept, and your gear stays with you.</string>
+    <string name="death_run_damage">Damage this run: %1$d</string>
+    <string name="victory_title">Boss defeated!</string>
+    <string name="victory_text">The region is clear. The next region is open, and your feat is recorded in the Hall of Fame.</string>
+    <string name="victory_reward">Reward: gold +%1$d, XP +%2$d</string>
+    <string name="victory_run_damage">Damage this run: %1$d</string>
+    <string name="victory_region_unlocked">Region unlocked: %1$s</string>
+    <string name="victory_last_region">All regions cleared. The Archchancellor is defeated!</string>
+
+    <!-- Daily challenge -->
+    <string name="daily_title">Daily challenge</string>
+    <string name="daily_desc"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="daily_start">Start challenge</string>
+    <string name="daily_already_done"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="daily_progress">Problem %1$d of 10</string>
+    <string name="daily_score">Score: %1$d</string>
+    <string name="daily_finished_title">Challenge complete!</string>
+    <string name="daily_finished_text">Final score: %1$d. Reward: gold +100, XP +50.</string>
+    <string name="daily_errands_title">Daily errands</string>
+    <string name="daily_difficulty_label">Difficulty no higher than unlocked: %1$s</string>
+
+    <!-- Forge -->
+    <string name="forge_title">Forge</string>
+    <string name="forge_desc"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="forge_choose_sword">Choose a sword</string>
+    <string name="forge_level">Level %1$d of 5</string>
+    <string name="forge_price">Price: %1$d gold</string>
+    <string name="forge_max_level">Maximum level</string>
+    <string name="forge_start">Start tempering</string>
+    <string name="forge_need_correct">Correct: %1$d of 5</string>
+    <string name="forge_wrong">Mistakes: %1$d of 3</string>
+    <string name="forge_success">Sword tempered! New level: %1$d.</string>
+    <string name="forge_failed">Tempering failed. The attempt was cancelled and no gold was spent.</string>
+    <string name="forge_cancel">Cancel attempt</string>
+    <string name="forge_school"> param($m) $m.Value.Replace("'","\'") </string>
+
+    <!-- Hero's chest -->
+    <string name="chest_title"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="chest_sword_slot">Sword</string>
+    <string name="chest_armor_slot">Armor</string>
+    <string name="chest_amulet_slot">Amulet</string>
+    <string name="chest_buy">Buy: %1$d gold</string>
+    <string name="chest_equip">Equip</string>
+    <string name="chest_equipped">Equipped</string>
+    <string name="chest_owned">Purchased</string>
+    <string name="chest_locked_region">Unlocks after clearing region %1$d</string>
+    <string name="chest_record_title">Record chest</string>
+    <string name="chest_record_text">Get 300 gold for your first run recorded in the Hall of Fame.</string>
+    <string name="chest_record_claim">Claim 300 gold</string>
+    <string name="chest_record_claimed">Reward already claimed</string>
+    <string name="chest_record_empty">Finish a run first: defeat a monster or a boss.</string>
+
+    <!-- Hall of Fame -->
+    <string name="hall_title">Hall of Fame</string>
+    <string name="hall_top_runs">Best runs</string>
+    <string name="hall_run_item">Damage %1$d В· %2$s В· %3$s</string>
+    <string name="hall_empty_title">Nothing here yet</string>
+    <string name="hall_empty_text"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="hall_best_daily">Best daily score in 7 days: %1$d</string>
+    <string name="hall_best_daily_none">Daily score in 7 days: none yet</string>
+    <string name="hall_weekly">Weekly tournament</string>
+    <string name="hall_weekly_best">Best damage this week: %1$d</string>
+    <string name="hall_weekly_yours">Your weekly record: %1$d</string>
+    <string name="hall_weekly_none">No runs this week yet</string>
+    <string name="hall_total_damage">Total damage: %1$d</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_haptics">Haptics</string>
+    <string name="settings_haptics_desc">Vibrate on a correct strike and on a mistake</string>
+    <string name="settings_reset">Reset save</string>
+    <string name="settings_reset_desc">Erase gold, XP, gear and all records</string>
+    <string name="settings_reset_title">Reset save?</string>
+    <string name="settings_reset_text">Everything will be erased: gold, XP, swords, armor, amulets, quests and the Hall of Fame. This cannot be undone.</string>
+    <string name="settings_reset_confirm">Reset</string>
+    <string name="settings_reset_done">Save reset</string>
+
+    <!-- Incompatible save -->
+    <string name="incompatible_title">Incompatible save</string>
+    <string name="incompatible_text">The save is corrupted or was created by another version of the game, so it cannot be loaded. Start over: your progress will be clean and the old save erased.</string>
+    <string name="incompatible_start_new">Start over</string>
+
+    <!-- Strike -->
+    <string name="strike_power">Strike power</string>
+    <string name="strike_school">Problem school</string>
+    <string name="strike_launch">Swing</string>
+    <string name="strike_easy">Light</string>
+    <string name="strike_medium">Medium</string>
+    <string name="strike_hard">Heavy</string>
+    <string name="strike_preview">Base %1$d Г— school %2$s Г— sword %3$s в‰€ %4$d at normal speed</string>
+    <string name="strike_change">Different strike</string>
+    <string name="strike_hint">Pick a power and a school first. The problem appears after you swing.</string>
 </resources>

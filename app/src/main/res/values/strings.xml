@@ -378,4 +378,21 @@
     <string name="arena_card_is_unit">Юнит</string>
     <string name="arena_card_is_spell">Заклинание или постройка</string>
     <string name="arena_card_locked">Откроется после региона %1$d</string>
+    <!-- Math reasoning visualization -->
+    <string name="math_visual_title">Как решить</string>
+    <string name="math_mastery_bonus">Мастерство: +%1$d%% к удару</string>
+    <string name="reason_decompose">Разложить</string>
+    <string name="reason_regroup">Сгруппировать</string>
+    <string name="reason_reduce">Упростить</string>
+    <string name="reason_check">Проверить</string>
+    <string name="reason_final">Ответ</string>
+    <string name="hint_add_breaking">Разбей второе число на десятки и единицы</string>
+    <string name="hint_sub_counting">Считай вперёд от вычитаемого до уменьшаемого</string>
+    <string name="hint_mul_place">Умножь по разрядам и сложи результаты</string>
+    <string name="hint_div_sharing">Раздели на равные группы, затем проверь умножением</string>
+    <string name="hint_remainder_left">Найди частное, а остаток вычисли как разность</string>
+    <string name="hint_power_growth">Возводи в степень пошагово: каждый шаг умножай на основание</string>
+    <string name="hint_sqrt_nearest">Найди ближайший квадрат снизу и проверь</string>
+    <string name="hint_percent_ten">Десять процентов - это число без последней цифры</string>
+    <string name="hint_combo_steps">Сначала внутреннее действие, затем умножение</string>
 </resources>

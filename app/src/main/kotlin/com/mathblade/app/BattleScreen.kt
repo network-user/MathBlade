@@ -61,6 +61,7 @@ import com.mathblade.core.CombatAnimationState
 import com.mathblade.core.Equipment
 import com.mathblade.core.MathProblem
 import com.mathblade.core.Operation
+import com.mathblade.core.traceFor
 import kotlinx.coroutines.delay
 
 private val Ink = Color(0xFF1A1420)
@@ -489,6 +490,11 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
                             stringResource(operationNameRes(problem.operation))
                         ),
                         color = Muted
+                    )
+                    MathVisualCard(
+                        trace = traceFor(problem),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        showHint = snap.feedback == null
                     )
                     when (val fb = snap.feedback) {
                         is BattleFeedback.Correct -> {
