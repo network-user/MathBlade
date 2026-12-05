@@ -133,7 +133,7 @@
     <string name="camp_forge_desc">Temper your sword with five correct answers</string>
     <string name="camp_board">Notice board</string>
     <string name="camp_board_desc">Quests, errands and contracts</string>
-    <string name="camp_chest"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="camp_chest">Hero\'s chest</string>
     <string name="camp_chest_desc">Swords, armor and amulets</string>
     <string name="camp_hall">Hall of Fame</string>
     <string name="camp_hall_desc">Best runs and the weekly tournament</string>
@@ -188,13 +188,13 @@
     <!-- Swords -->
     <string name="sword_rusty">Rusty Sword</string>
     <string name="sword_rusty_desc">An old blade from a wandering accountant.</string>
-    <string name="sword_apprentice"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="sword_apprentice">Apprentice\'s Sword</string>
     <string name="sword_apprentice_desc">A light blade forged in the Reckoning Outskirts.</string>
     <string name="sword_caravan">Caravan Sword</string>
     <string name="sword_caravan_desc">Strong against multiplication, division and percentages.</string>
     <string name="sword_remainder">Sword of Remainder</string>
     <string name="sword_remainder_desc">Strong against remainder division.</string>
-    <string name="sword_archmage"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="sword_archmage">Archmage\'s Sword</string>
     <string name="sword_archmage_desc">Precise strike: +8 damage on a quick answer.</string>
     <string name="sword_multiplier">Multiplier: %1$s</string>
     <string name="sword_not_owned">Not obtained yet</string>
@@ -245,7 +245,7 @@
     <string name="contract_reward">Reward: 150 gold</string>
 
     <!-- Daily errands -->
-    <string name="errand_defeat_school"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="errand_defeat_school">Defeat the monster of the day\'s school</string>
     <string name="errand_solve_10">Solve 10 problems</string>
     <string name="errand_flawless_battle">Win a battle without mistakes</string>
     <string name="errand_upgrade_sword">Upgrade a sword at the forge</string>
@@ -268,7 +268,7 @@
     <!-- Battle -->
     <string name="battle_title">Battle</string>
     <string name="battle_enemy_hp">%1$d / %2$d</string>
-    <string name="battle_hero_lives"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="battle_hero_lives">Hero\'s lives</string>
     <string name="battle_answer_label">Your answer</string>
     <string name="battle_quotient_label">Quotient</string>
     <string name="battle_remainder_label">Remainder</string>
@@ -289,7 +289,7 @@
     <string name="battle_school_label">School: %1$s</string>
     <string name="battle_difficulty_label">Difficulty: %1$s</string>
     <string name="battle_exit_title">Leave the battle?</string>
-    <string name="battle_exit_text"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="battle_exit_text">The current monster won\'t count, but the gold and XP from monsters already defeated will be kept.</string>
     <string name="battle_exit_confirm">Leave</string>
     <string name="battle_exit_stay">Stay</string>
     <string name="battle_empty_answer">Enter an answer</string>
@@ -307,9 +307,9 @@
 
     <!-- Daily challenge -->
     <string name="daily_title">Daily challenge</string>
-    <string name="daily_desc"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="daily_desc">Ten problems. One attempt a day. Lives are unlimited, and your score doesn\'t depend on your sword.</string>
     <string name="daily_start">Start challenge</string>
-    <string name="daily_already_done"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="daily_already_done">Today\'s attempt is already used. Come back tomorrow.</string>
     <string name="daily_progress">Problem %1$d of 10</string>
     <string name="daily_score">Score: %1$d</string>
     <string name="daily_finished_title">Challenge complete!</string>
@@ -319,7 +319,7 @@
 
     <!-- Forge -->
     <string name="forge_title">Forge</string>
-    <string name="forge_desc"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="forge_desc">Five correct problems in your sword\'s school, and its level goes up. Three mistakes cancel the attempt; gold is spent only on success.</string>
     <string name="forge_choose_sword">Choose a sword</string>
     <string name="forge_level">Level %1$d of 5</string>
     <string name="forge_price">Price: %1$d gold</string>
@@ -330,10 +330,10 @@
     <string name="forge_success">Sword tempered! New level: %1$d.</string>
     <string name="forge_failed">Tempering failed. The attempt was cancelled and no gold was spent.</string>
     <string name="forge_cancel">Cancel attempt</string>
-    <string name="forge_school"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="forge_school">Sword\'s school: %1</string>
 
     <!-- Hero's chest -->
-    <string name="chest_title"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="chest_title">Treasure chest</string>
     <string name="chest_sword_slot">Sword</string>
     <string name="chest_armor_slot">Armor</string>
     <string name="chest_amulet_slot">Amulet</string>
@@ -353,7 +353,7 @@
     <string name="hall_top_runs">Best runs</string>
     <string name="hall_run_item">Damage %1$d · %2$s · %3$s</string>
     <string name="hall_empty_title">Nothing here yet</string>
-    <string name="hall_empty_text"> param($m) $m.Value.Replace("'","\'") </string>
+    <string name="hall_empty_text">No runs yet</string>
     <string name="hall_best_daily">Best daily score in 7 days: %1$d</string>
     <string name="hall_best_daily_none">Daily score in 7 days: none yet</string>
     <string name="hall_weekly">Weekly tournament</string>
