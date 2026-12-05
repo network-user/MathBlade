@@ -156,6 +156,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     val settings: StateFlow<GameSettingsState> = settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.Eagerly, GameSettingsState())
     val sfx = SfxEngine()
+    private val audio = GameAudio()
 
     private val _appConfig = MutableStateFlow<AppConfig.Loaded?>(null)
     val appConfig: StateFlow<AppConfig.Loaded?> = _appConfig.asStateFlow()
@@ -256,6 +257,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         sfx.release()
+        audio.release()
         super.onCleared()
     }
 
@@ -506,9 +508,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (boss != null && boss.phase > previousPhase) {
                 phaseBannerPhase = boss.phase
-                sfx.phase(settings.value.sfxEnabled)
+                audio.playPhase(settings.value.sfxEnabled)
             }
             feedback = BattleFeedback.Correct(breakdown)
+            val strength = maxOf(0.2f, minOf(1f, breakdown.total.toFloat() / 60f))
+            audio.playHit(settings.value.sfxEnabled, strength)
             vibrateCorrect()
         } else {
             battleState?.answerWrong() ?: bossBattle?.answerWrong()
@@ -587,6 +591,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun endRun() {
+        audio.playDefeat(settings.value.sfxEnabled)
         val regionId = battleRegion?.id ?: 1
         addRunRecord(runDamage, regionId)
         _runResult.value = RunResult.Death(runDamage, runGold, runXp)
@@ -597,6 +602,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun finishVictory() {
+        audio.playVictory(settings.value.sfxEnabled)
         val regionId = battleRegion?.id ?: 1
         val nextRegion = if (regionId < 5) regionId + 1 else null
         val quests = _save.value.completedQuests.toMutableSet()
@@ -920,14 +926,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         getApplication<Application>().getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
 
     fun vibrateCorrect() {
-        sfx.correct(settings.value.sfxEnabled)
+        audio.playCorrect(settings.value.sfxEnabled)
         if (!_haptics.value || !settings.value.hapticsEnabled) return
         vibrator()?.takeIf { it.hasVibrator() }
             ?.vibrate(VibrationEffect.createOneShot(60, VibrationEffect.DEFAULT_AMPLITUDE))
     }
 
     fun vibrateWrong() {
-        sfx.wrong(settings.value.sfxEnabled)
+        audio.playWrong(settings.value.sfxEnabled)
         if (!_haptics.value || !settings.value.hapticsEnabled) return
         vibrator()?.takeIf { it.hasVibrator() }
             ?.vibrate(VibrationEffect.createOneShot(180, VibrationEffect.DEFAULT_AMPLITUDE))

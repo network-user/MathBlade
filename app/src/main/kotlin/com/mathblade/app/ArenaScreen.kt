@@ -258,7 +258,7 @@ fun ArenaMatchScreen(vm: GameViewModel, navController: androidx.navigation.NavCo
             ManaBar(mana = snapshot.manaPlayer, max = 10f)
 
             // ---- lanes canvas ----
-            ArenaFieldCanvas(
+            VectorArenaField(
                 snapshot = snapshot,
                 modifier = Modifier
                     .weight(1f)

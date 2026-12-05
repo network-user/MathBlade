@@ -49,13 +49,13 @@
     <string name="arena_history_empty">No matches yet</string>
     <string name="arena_vs">You vs %1$s</string>
     <string name="arena_time">Left: %1$d s</string>
-    <string name="arena_deploy_hint">Pick a card вЂ” then a lane and the problem</string>
+    <string name="arena_deploy_hint">Pick a card — then a lane and the problem</string>
     <string name="arena_deploy">Deploy</string>
-    <string name="arena_problem">Lane: %1$s В· solve the problem</string>
+    <string name="arena_problem">Lane: %1$s · solve the problem</string>
     <string name="arena_line_top">Top lane</string>
     <string name="arena_line_bottom">Bottom lane</string>
     <string name="arena_choose_lane">Choose a lane</string>
-    <string name="arena_combo">COMBO Г—%1$d</string>
+    <string name="arena_combo">COMBO ×%1$d</string>
     <string name="arena_win">Victory!</string>
     <string name="arena_lose">Defeat</string>
     <string name="arena_draw">Draw</string>
@@ -106,11 +106,11 @@
     <string name="common_ok">Got it</string>
     <string name="common_yes">Yes</string>
     <string name="common_no">No</string>
-    <string name="common_loading">LoadingвЂ¦</string>
+    <string name="common_loading">Loading...</string>
     <string name="common_gold">Gold: %1$d</string>
     <string name="common_xp">XP: %1$d</string>
     <string name="common_level_short">Lv. %1$d</string>
-    <string name="heart_symbol">в™Ґ</string>
+    <string name="heart_symbol">♥</string>
     <string name="notice_not_enough_gold">Not enough gold</string>
     <string name="notice_bought">Purchased</string>
     <string name="notice_equipped">Equipped</string>
@@ -254,16 +254,16 @@
     <!-- Problems -->
     <string name="problem_add">%1$d + %2$d = ?</string>
     <string name="problem_sub">%1$d в€’ %2$d = ?</string>
-    <string name="problem_mul">%1$d Г— %2$d = ?</string>
-    <string name="problem_div">%1$d Г· %2$d = ?</string>
-    <string name="problem_remainder">%1$d Г· %2$d = ?</string>
+    <string name="problem_mul">%1$d × %2$d = ?</string>
+    <string name="problem_div">%1$d ÷ %2$d = ?</string>
+    <string name="problem_remainder">%1$d ÷ %2$d = ?</string>
     <string name="problem_remainder_hint">Quotient and remainder - two fields</string>
     <string name="problem_power2">%1$dВІ = ?</string>
     <string name="problem_power3">%1$dВі = ?</string>
     <string name="problem_sqrt">в€љ%1$d = ?</string>
     <string name="problem_percent">%2$d%% of %1$d = ?</string>
-    <string name="problem_combo_add">(%1$d + %2$d) Г— %3$d = ?</string>
-    <string name="problem_combo_sub">(%1$d в€’ %2$d) Г— %3$d = ?</string>
+    <string name="problem_combo_add">(%1$d + %2$d) × %3$d = ?</string>
+    <string name="problem_combo_sub">(%1$d в€’ %2$d) × %3$d = ?</string>
 
     <!-- Battle -->
     <string name="battle_title">Battle</string>
@@ -351,7 +351,7 @@
     <!-- Hall of Fame -->
     <string name="hall_title">Hall of Fame</string>
     <string name="hall_top_runs">Best runs</string>
-    <string name="hall_run_item">Damage %1$d В· %2$s В· %3$s</string>
+    <string name="hall_run_item">Damage %1$d · %2$s · %3$s</string>
     <string name="hall_empty_title">Nothing here yet</string>
     <string name="hall_empty_text"> param($m) $m.Value.Replace("'","\'") </string>
     <string name="hall_best_daily">Best daily score in 7 days: %1$d</string>
@@ -385,7 +385,7 @@
     <string name="strike_easy">Light</string>
     <string name="strike_medium">Medium</string>
     <string name="strike_hard">Heavy</string>
-    <string name="strike_preview">Base %1$d Г— school %2$s Г— sword %3$s в‰€ %4$d at normal speed</string>
+    <string name="strike_preview">Base %1$d × school %2$s × sword %3$s ≈ %4$d at normal speed</string>
     <string name="strike_change">Different strike</string>
     <string name="strike_hint">Pick a power and a school first. The problem appears after you swing.</string>
 </resources>
