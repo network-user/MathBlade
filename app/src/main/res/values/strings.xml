@@ -395,4 +395,7 @@
     <string name="hint_sqrt_nearest">Найди ближайший квадрат снизу и проверь</string>
     <string name="hint_percent_ten">Десять процентов - это число без последней цифры</string>
     <string name="hint_combo_steps">Сначала внутреннее действие, затем умножение</string>
+    <string name="answer_choice_hint">Выбери верный ответ</string>
+    <string name="answer_step_hint">Найди пропущенное значение</string>
+    <string name="answer_step_label">Значение шага</string>
 </resources>

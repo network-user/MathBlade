@@ -57,6 +57,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
+import com.mathblade.core.AnswerMode
 import com.mathblade.core.CombatAnimationState
 import com.mathblade.core.Equipment
 import com.mathblade.core.MathProblem
@@ -141,6 +142,98 @@ fun AnswerFields(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(stringResource(R.string.battle_answer_button))
+        }
+    }
+}
+
+/**
+ * Answer panel for all input modes. NUMPAD keeps the classic numeric entry,
+ * CHOICE offers tap-to-pick options, STEP asks for a concrete intermediate
+ * value from the reasoning trace. Every path funnels into the same strike.
+ */
+@Composable
+fun AnswerPanel(
+    mode: AnswerMode,
+    problem: MathProblem,
+    options: List<com.mathblade.core.ChoiceOption>,
+    steps: List<com.mathblade.core.ReasoningStep>,
+    targetStepIndex: Int,
+    enabled: Boolean,
+    onSubmitText: (String?, String?, String?) -> Unit,
+    onSubmitValue: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    when (mode) {
+        AnswerMode.NUMPAD -> AnswerFields(
+            problem = problem,
+            onSubmit = onSubmitText,
+            modifier = modifier
+        )
+        AnswerMode.CHOICE -> {
+            val visible = options.take(4)
+            Column(modifier = modifier) {
+                Text(
+                    text = stringResource(R.string.answer_choice_hint),
+                    color = Muted,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                visible.forEach { option ->
+                    Button(
+                        onClick = { onSubmitValue(option.value) },
+                        enabled = enabled,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                    ) {
+                        Text(option.value.toString(), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+        AnswerMode.STEP -> {
+            var stepAnswer by remember(problem) { mutableStateOf("") }
+            val step = steps.getOrNull(targetStepIndex)
+            Column(modifier = modifier) {
+                if (step != null) {
+                    Text(
+                        text = stringResource(R.string.answer_step_hint),
+                        color = Muted,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = step.expression,
+                        color = Gold,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+                OutlinedTextField(
+                    value = stepAnswer,
+                    onValueChange = { stepAnswer = it },
+                    label = { Text(stringResource(R.string.answer_step_label)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Paper,
+                        unfocusedTextColor = Paper,
+                        focusedLabelColor = Muted,
+                        unfocusedLabelColor = Muted,
+                        cursorColor = Gold,
+                        focusedBorderColor = Gold,
+                        unfocusedBorderColor = Muted
+                    ),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(
+                    onClick = {
+                        stepAnswer.trim().toIntOrNull()?.let(onSubmitValue)
+                    },
+                    enabled = enabled && stepAnswer.trim().toIntOrNull() != null,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(stringResource(R.string.battle_answer_button)) }
+            }
         }
     }
 }
@@ -524,9 +617,15 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    AnswerFields(
+                    AnswerPanel(
+                        mode = snap.answerMode,
                         problem = problem,
-                        onSubmit = { a, q, r -> vm.submitBattleAnswer(a, q, r) }
+                        options = snap.answerOptions,
+                        steps = traceFor(problem).steps,
+                        targetStepIndex = snap.targetStepIndex,
+                        enabled = snap.feedback == null,
+                        onSubmitText = { a, q, r -> vm.submitBattleAnswer(a, q, r) },
+                        onSubmitValue = { value -> vm.submitAlternativeAnswer(value) }
                     )
                     if (Equipment.amuletRevealsLastDigit(save.amuletId)) {
                         Spacer(modifier = Modifier.height(8.dp))

@@ -25,6 +25,10 @@ import com.mathblade.core.Equipment
 import com.mathblade.core.Forge
 import com.mathblade.core.ForgeAttempt
 import com.mathblade.core.ForgeResult
+import com.mathblade.core.AnswerMode
+import com.mathblade.core.Challenge
+import com.mathblade.core.ChallengeRng
+import com.mathblade.core.ChoiceOption
 import com.mathblade.core.GameEvent
 import com.mathblade.core.GameEventBus
 import com.mathblade.core.MathProblem
@@ -46,6 +50,7 @@ import com.mathblade.core.dailyChallengeScore
 import com.mathblade.core.dailySeed
 import com.mathblade.core.deserialize
 import com.mathblade.core.generateAdaptiveList
+import com.mathblade.core.generateValidatedChallenge
 import com.mathblade.core.parseAnswer
 import com.mathblade.core.pickDailyErrands
 import com.mathblade.core.serialize
@@ -98,6 +103,9 @@ data class BattleSnapshot(
     val phase: Int,
     val phaseBannerPhase: Int?,
     val problem: MathProblem?,
+    val answerMode: AnswerMode,
+    val answerOptions: List<ChoiceOption>,
+    val targetStepIndex: Int,
     val feedback: BattleFeedback?,
     val fallen: FallenInfo?,
     val hintUsed: Boolean,
@@ -203,6 +211,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var battleRegion: RegionDef? = null
     private var monsterIndex = 0
     private var currentProblem: MathProblem? = null
+    private var currentChallenge: Challenge? = null
     private var strikeDifficulty: Difficulty = Difficulty.EASY
     private var strikeOperation: Operation = Operation.ADD
     private var problemShownAtMs = 0L
@@ -440,6 +449,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         strikeOperation = monster.operation
         strikeDifficulty = region.difficulty
         currentProblem = null
+        currentChallenge = null
         emitBattle()
     }
 
@@ -453,7 +463,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun launchStrike() {
         if (currentProblem != null || fallen != null) return
         if (battleRegion == null) return
-        currentProblem = ProblemGenerator.generate(strikeDifficulty, strikeOperation, rng)
+        val challenge = generateValidatedChallenge(
+            strikeDifficulty,
+            listOf(strikeOperation),
+            ChallengeRng(rng.nextLong())
+        )
+        currentChallenge = challenge
+        currentProblem = challenge.problem
         problemShownAtMs = SystemClock.elapsedRealtime()
         feedback = null
         hintDigit = null
@@ -463,7 +479,78 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun cancelStrike() {
         if (currentProblem == null || feedback != null || fallen != null) return
         currentProblem = null
+        currentChallenge = null
         emitBattle()
+    }
+
+    /** Answer for CHOICE / STEP modes: validate against the challenge target. */
+    fun submitAlternativeAnswer(value: Int): Boolean {
+        val challenge = currentChallenge ?: return false
+        val problem = currentProblem ?: return false
+        if (feedback != null || fallen != null) return false
+        val target = if (challenge.answerMode == AnswerMode.STEP &&
+            challenge.targetStepIndex in challenge.steps.indices
+        ) {
+            challenge.steps[challenge.targetStepIndex].expression
+                .substringAfterLast('=').trim().toIntOrNull() ?: return false
+        } else {
+            problem.answer
+        }
+        val correct = value == target
+        phaseBannerPhase = null
+        val elapsed = SystemClock.elapsedRealtime() - problemShownAtMs
+        val normMultiplier = Equipment.amuletTimeNormMultiplier(_save.value.amuletId)
+        val effectiveElapsed = (elapsed / normMultiplier).toLong().coerceAtLeast(1L)
+        val sword = equippedSword()
+        if (correct) {
+            val boss = bossBattle
+            val previousPhase = boss?.phase ?: 1
+            val streakBonus = StreakBonus.bonus(_save.value.currentStreak)
+            val schoolBonus = problem.operation.damageCoefficient() *
+                sword.typeBonusFor(problem.operation) * streakBonus
+            val breakdown = battleState?.answerCorrect(problem, effectiveElapsed, schoolBonus, strikeDifficulty)
+                ?: boss?.answerCorrect(problem, effectiveElapsed, schoolBonus, strikeDifficulty)
+                ?: return false
+            runDamage += breakdown.total
+            updateSave {
+                val opId = problem.operation.id
+                it.copy(
+                    totalDamage = it.totalDamage + breakdown.total,
+                    totalSolved = it.totalSolved + 1,
+                    totalCorrect = it.totalCorrect + 1,
+                    currentStreak = it.currentStreak + 1,
+                    bestStreak = maxOf(it.bestStreak, it.currentStreak + 1),
+                    attemptsByOp = it.attemptsByOp + (opId to ((it.attemptsByOp[opId] ?: 0) + 1)),
+                    correctByOp = it.correctByOp + (opId to ((it.correctByOp[opId] ?: 0) + 1))
+                )
+            }
+            if (boss != null && boss.phase > previousPhase) {
+                phaseBannerPhase = boss.phase
+                audio.playPhase(settings.value.sfxEnabled)
+            }
+            feedback = BattleFeedback.Correct(breakdown)
+            vibrateCorrect()
+        } else {
+            battleState?.answerWrong() ?: bossBattle?.answerWrong()
+            runWrong++
+            updateSave {
+                val opId = problem.operation.id
+                it.copy(
+                    totalSolved = it.totalSolved + 1,
+                    attemptsByOp = it.attemptsByOp + (opId to ((it.attemptsByOp[opId] ?: 0) + 1))
+                )
+            }
+            feedback = BattleFeedback.Wrong
+            vibrateWrong()
+        }
+        emitBattle()
+        val gen = battleGen
+        viewModelScope.launch {
+            delay(700)
+            if (gen != battleGen) return@launch
+            advanceAfterFeedback()
+        }
+        return correct
     }
 
     fun submitBattleAnswer(answerText: String?, quotientText: String?, remainderText: String?): Boolean {
@@ -558,11 +645,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 fallen = FallenInfo(monster.id, gold, xp, false)
                 currentProblem = null
+                currentChallenge = null
                 emitBattle()
             }
             return
         }
         currentProblem = null
+        currentChallenge = null
         feedback = null
         emitBattle()
     }
@@ -668,6 +757,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             phase = bossBattle?.phase ?: 1,
             phaseBannerPhase = phaseBannerPhase,
             problem = currentProblem,
+            answerMode = currentChallenge?.answerMode ?: AnswerMode.NUMPAD,
+            answerOptions = currentChallenge?.options ?: emptyList(),
+            targetStepIndex = currentChallenge?.targetStepIndex ?: -1,
             feedback = feedback,
             fallen = fallen,
             hintUsed = hintUsed,
