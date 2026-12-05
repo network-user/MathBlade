@@ -338,13 +338,15 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
                             scaleY = 0.85f + 0.15f * v
                         }
                 ) {
-                    BattleStage(
+                    VectorBattleStage(
+                        regionId = regionId,
                         monsterId = snap.monster.id,
                         operation = snap.strikeOperation,
                         armorId = save.armorId,
                         swordId = save.equippedSword,
                         animation = displayAnimation,
                         showHit = snap.feedback is BattleFeedback.Correct,
+                        phase = if (snap.isBoss) snap.phase else 1,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

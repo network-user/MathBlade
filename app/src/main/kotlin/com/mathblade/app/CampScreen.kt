@@ -37,15 +37,16 @@ fun CampScreen(vm: GameViewModel, navController: NavController) {
     val currentQuest = vm.currentQuestId()
 
     Column(modifier = Modifier.fillMaxSize().background(Color(0xFF1A1420))) {
-        GameAtmosphere(
+        VectorAtmosphere(
+            regionId = 1,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(230.dp)
         ) {
-            KnightFigure(
+            VectorHero(
                 armorId = save.armorId,
                 swordId = save.equippedSword,
-                attacking = false,
+                animation = com.mathblade.core.CombatAnimationState.IDLE,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
