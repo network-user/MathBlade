@@ -82,7 +82,7 @@ fun FramedImage(
             contentAlignment = Alignment.Center
         ) {
             if (imageRes != null) {
-                PixelItem(imageRes)
+                GearIconFromDrawable(imageRes, modifier = Modifier.size(72.dp))
             } else {
                 SilhouetteBox(modifier = Modifier.size(72.dp))
             }

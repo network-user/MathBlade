@@ -253,17 +253,17 @@
 
     <!-- Problems -->
     <string name="problem_add">%1$d + %2$d = ?</string>
-    <string name="problem_sub">%1$d в€’ %2$d = ?</string>
+    <string name="problem_sub">%1$d − %2$d = ?</string>
     <string name="problem_mul">%1$d × %2$d = ?</string>
     <string name="problem_div">%1$d ÷ %2$d = ?</string>
     <string name="problem_remainder">%1$d ÷ %2$d = ?</string>
     <string name="problem_remainder_hint">Quotient and remainder - two fields</string>
-    <string name="problem_power2">%1$dВІ = ?</string>
-    <string name="problem_power3">%1$dВі = ?</string>
-    <string name="problem_sqrt">в€љ%1$d = ?</string>
+    <string name="problem_power2">%1$d² = ?</string>
+    <string name="problem_power3">%1$d³ = ?</string>
+    <string name="problem_sqrt">√%1$d = ?</string>
     <string name="problem_percent">%2$d%% of %1$d = ?</string>
     <string name="problem_combo_add">(%1$d + %2$d) × %3$d = ?</string>
-    <string name="problem_combo_sub">(%1$d в€’ %2$d) × %3$d = ?</string>
+    <string name="problem_combo_sub">(%1$d − %2$d) × %3$d = ?</string>
 
     <!-- Battle -->
     <string name="battle_title">Battle</string>
