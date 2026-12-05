@@ -397,11 +397,11 @@ fun VectorBattleStage(
         label = "stage-bob"
     )
     VectorAtmosphere(regionId, modifier) {
-        VectorHero(
+        LivingHero(
             armorId = armorId, swordId = swordId, animation = animation,
             modifier = Modifier.align(Alignment.BottomStart).offset(x = 8.dp, y = (bob - 10f).dp)
         )
-        VectorCreature(
+        LivingCreature(
             monsterId = monsterId, operation = operation, hurt = showHit, phase = phase,
             dying = animation == CombatAnimationState.ENEMY_DYING,
             modifier = Modifier.align(Alignment.BottomEnd).offset(x = (-6f).dp, y = (bob * 0.4f - 8f).dp)

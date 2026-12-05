@@ -43,7 +43,7 @@ fun CampScreen(vm: GameViewModel, navController: NavController) {
                 .fillMaxWidth()
                 .height(230.dp)
         ) {
-            VectorHero(
+            LivingHero(
                 armorId = save.armorId,
                 swordId = save.equippedSword,
                 animation = com.mathblade.core.CombatAnimationState.IDLE,

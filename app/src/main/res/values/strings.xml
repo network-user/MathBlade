@@ -398,4 +398,8 @@
     <string name="answer_choice_hint">Выбери верный ответ</string>
     <string name="answer_step_hint">Найди пропущенное значение</string>
     <string name="answer_step_label">Значение шага</string>
+    <string name="battle_strike_ready">Удар готов</string>
+    <string name="battle_answer_mode_numpad">Введи ответ</string>
+    <string name="battle_answer_mode_choice">Выбери ответ</string>
+    <string name="battle_answer_mode_step">Дополни шаг</string>
 </resources>

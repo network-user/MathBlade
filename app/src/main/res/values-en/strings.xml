@@ -391,4 +391,8 @@
     <string name="answer_choice_hint">Pick the correct answer</string>
     <string name="answer_step_hint">Find the missing value</string>
     <string name="answer_step_label">Step value</string>
+    <string name="battle_strike_ready">Strike ready</string>
+    <string name="battle_answer_mode_numpad">Type the answer</string>
+    <string name="battle_answer_mode_choice">Pick the answer</string>
+    <string name="battle_answer_mode_step">Complete the step</string>
 </resources>

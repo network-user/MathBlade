@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -143,6 +144,33 @@ fun AnswerFields(
         ) {
             Text(stringResource(R.string.battle_answer_button))
         }
+    }
+}
+
+/** Animated badge showing how the player answers this strike. */
+@Composable
+fun StrikeModeBadge(mode: AnswerMode, modifier: Modifier = Modifier) {
+    val (label, color) = when (mode) {
+        AnswerMode.NUMPAD -> stringResource(R.string.battle_answer_mode_numpad) to Gold
+        AnswerMode.CHOICE -> stringResource(R.string.battle_answer_mode_choice) to Color(0xFF8FD18A)
+        AnswerMode.STEP -> stringResource(R.string.battle_answer_mode_step) to Color(0xFFC4A0FF)
+    }
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+            stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+        ),
+        label = "badge"
+    )
+    Box(
+        modifier = modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .background(color.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
+            .border(1.dp, color.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+    ) {
+        Text(text = label, color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -577,13 +605,19 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
                         fontSize = 32.sp,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        text = stringResource(
-                            R.string.battle_school_label,
-                            stringResource(operationNameRes(problem.operation))
-                        ),
-                        color = Muted
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.battle_school_label,
+                                stringResource(operationNameRes(problem.operation))
+                            ),
+                            color = Muted
+                        )
+                        StrikeModeBadge(snap.answerMode)
+                    }
                     MathVisualCard(
                         trace = traceFor(problem),
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),

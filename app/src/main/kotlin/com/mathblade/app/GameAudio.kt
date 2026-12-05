@@ -26,8 +26,6 @@ class GameAudio {
     private val lock = Any()
     private var track: AudioTrack? = null
     private val random = Random()
-
-    // PCM prepared by tone()/noise() and consumed by withTrack().
     private var prepared: ByteArray = EMPTY
 
     private fun ensureTrack(): AudioTrack {
@@ -51,24 +49,15 @@ class GameAudio {
         return created
     }
 
-    /** Lazily creates the track, writes the prepared PCM, and never throws. */
-    private inline fun withTrack(enabled: Boolean, block: (ByteArray) -> Unit) {
-        if (!enabled) return
-        try {
-            synchronized(lock) {
-                ensureTrack()
-                block(prepared)
-            }
-        } catch (e: Exception) {
-            // Audio is best-effort; silently ignore any failure.
-        }
-    }
-
     private fun emit(enabled: Boolean, bytes: ByteArray) {
+        if (!enabled) return
         synchronized(lock) {
-            prepared = bytes
-            withTrack(enabled) { data ->
-                track?.write(data, 0, data.size)
+            try {
+                prepared = bytes
+                ensureTrack()
+                track?.write(bytes, 0, bytes.size)
+            } catch (e: Exception) {
+                // Audio is best-effort; silently ignore any failure.
             }
         }
     }
