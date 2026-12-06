@@ -49,4 +49,7 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.material)
+    implementation(libs.filament.android)
+    implementation(libs.filament.utils.android)
+    implementation(libs.filament.gltfio.android)
 }
