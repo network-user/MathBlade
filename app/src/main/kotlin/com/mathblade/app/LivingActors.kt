@@ -20,7 +20,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -28,12 +27,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import com.mathblade.core.CombatAnimationState
 import com.mathblade.core.Operation
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -46,6 +47,67 @@ private val LaSteel = Color(0xFFD8DEE8)
 private val LaHelm = Color(0xFFC6D0DC)
 private val LaWood = Color(0xFF8A5A34)
 private val LaNight = Color(0xFF2A1A24)
+
+/**
+ * Shared lighting recipe for every vector actor. [lightColor] and [shadowColor]
+ * feed the gradients, [rimColor] draws the thin light-facing contour.
+ */
+internal data class ShadeSpec(
+    val lightColor: Color,
+    val shadowColor: Color,
+    val rimColor: Color,
+    val outlineWidth: Float,
+    val rimWidth: Float
+)
+
+internal fun laShade(
+    base: Color,
+    rim: Color = Color.White.copy(alpha = 0.55f),
+    outlineWidth: Float = 2.5f,
+    rimWidth: Float = 1.7f
+): ShadeSpec = ShadeSpec(
+    lightColor = lerp(base, Color.White, 0.34f),
+    shadowColor = lerp(base, Color.Black, 0.42f),
+    rimColor = rim,
+    outlineWidth = outlineWidth,
+    rimWidth = rimWidth
+)
+
+/** Soft oval where a limb or neck meets the body. */
+internal fun DrawScope.laContact(center: Offset, radius: Float) {
+    drawOval(
+        Color.Black.copy(alpha = 0.26f),
+        Offset(center.x - radius, center.y - radius * 0.45f),
+        Size(radius * 2f, radius * 0.9f)
+    )
+}
+
+private fun DrawScope.laBone(a: Offset, b: Offset, shade: ShadeSpec, width: Float) {
+    drawLine(LaInk, a, b, width + 3f)
+    drawLine(
+        brush = Brush.linearGradient(listOf(shade.lightColor, shade.shadowColor), start = a, end = b),
+        start = a,
+        end = b,
+        strokeWidth = width
+    )
+    drawCircle(LaInk, width * 0.50f, a)
+    drawCircle(shade.lightColor, width * 0.34f, a)
+    drawCircle(shade.shadowColor, width * 0.44f, b)
+}
+
+/** Two bone segments with a visible joint: replaces flat stick limbs. */
+internal fun DrawScope.laSegmentedLimb(
+    a: Offset,
+    joint: Offset,
+    b: Offset,
+    shade: ShadeSpec,
+    width: Float
+) {
+    laBone(a, joint, shade, width)
+    laBone(joint, b, shade, width * 0.84f)
+    drawCircle(LaInk, width * 0.62f, joint)
+    drawCircle(shade.lightColor, width * 0.44f, joint)
+}
 
 private data class LaHeroLook(val cloth: Color, val chain: Boolean, val plated: Boolean)
 private data class LaBlade(val color: Color, val widthMul: Float, val lengthMul: Float)
@@ -85,32 +147,17 @@ private fun laMonster(id: String): LaMonsterLook = when (id) {
     else -> LaMonsterLook(Color(0xFF6AA0B0), 0, false)
 }
 
-// Deterministic alternating 3 s / 5 s blink cadence, no Random in composition.
+/** Deterministic 3 s / 5 s blink cadence. One 8 s supercycle, no loop. */
 private fun laBlink(seconds: Float): Float {
-    var t = seconds
-    var cycle = 0
-    while (true) {
-        val period = 3f + (cycle % 2) * 2f
-        if (t < period) {
-            val start = period - 0.35f
-            if (t !in start..(start + 0.13f)) return 0f
-            val u = (t - start) / 0.13f
-            return if (u < 0.5f) u * 2f else (1f - u) * 2f
-        }
-        t -= period
-        cycle++
-    }
-}
-
-private class LaMotionClock {
-    private var startNanos = -1L
-    var value: Float = 0f
-        private set
-
-    fun tick(now: Long) {
-        if (startNanos < 0L) startNanos = now
-        value = (now - startNanos) / 1_000_000_000f
-    }
+    val cycle = 8f
+    val t = (seconds % cycle + cycle) % cycle
+    val periodStart = if (t < 3f) 0f else 3f
+    val period = if (t < 3f) 3f else 5f
+    val local = t - periodStart
+    val start = period - 0.35f
+    if (local !in start..(start + 0.13f)) return 0f
+    val u = (local - start) / 0.13f
+    return if (u < 0.5f) u * 2f else (1f - u) * 2f
 }
 
 /** Normalized attack timeline: 0..120 ms anticipation, 120..300 strike, 300..500 recovery. */
@@ -150,17 +197,41 @@ private fun laHeroPose(animation: CombatAnimationState, p: Float): LaHeroPose = 
     else -> LaHeroPose(0f, 0f, 0f, 0f, 0f, 0f, 0f)
 }
 
+/** Reused mutable paths. Every draw resets them instead of allocating new ones. */
+private class LaKnightPaths {
+    val capeBack = Path()
+    val capeMid = Path()
+    val capeFront = Path()
+    val capeRim = Path()
+    val torso = Path()
+    val torsoRim = Path()
+    val shield = Path()
+    val neck = Path()
+    val helm = Path()
+    val helmRim = Path()
+    val helmShine = Path()
+    val jaw = Path()
+    val arc = Path()
+}
+
+private class LaCreaturePaths {
+    val a = Path()
+    val b = Path()
+    val c = Path()
+    val d = Path()
+    val wing = Path()
+}
+
 /**
- * Draw the knight around a local centre. [headTilt]/[bodyTilt] are degrees,
- * [bladeAngle] is measured from vertical. Paths are scratch objects that live
- * only inside this frame's draw call.
+ * Draw the knight around a local centre. [capePhase] drives three phase-delayed
+ * cloak layers; [headTilt]/[bodyTilt] are degrees, [bladeAngle] is from vertical.
  */
 private fun DrawScope.drawLaKnight(
     armor: LaHeroLook,
     blade: LaBlade,
     pose: LaHeroPose,
     breath: Float,
-    sway: Float,
+    capePhase: Float,
     headTilt: Float,
     bodyTilt: Float,
     shieldRaise: Float,
@@ -168,79 +239,147 @@ private fun DrawScope.drawLaKnight(
     bounce: Float,
     blink: Float,
     hurtFlash: Float,
-    victoryLift: Float
+    victoryLift: Float,
+    shade: ShadeSpec,
+    paths: LaKnightPaths
 ) {
     val w = size.width
     val h = size.height
     val cx = w * 0.5f + pose.lunge + recoil
     val baseY = h * 0.86f - bounce
 
-    // Grounding and legs: a soft contact shadow keeps the lunge readable.
     drawOval(
         Color.Black.copy(alpha = 0.32f),
         Offset(cx - w * 0.32f, baseY + h * 0.02f),
         Size(w * 0.64f, h * 0.07f)
     )
-    val footSwing = pose.strike * 10f
-    drawLine(LaInk, Offset(cx - w * 0.08f, baseY - h * 0.24f), Offset(cx - w * 0.12f - footSwing, baseY), 10f)
-    drawLine(LaInk, Offset(cx + w * 0.08f, baseY - h * 0.24f), Offset(cx + w * 0.12f + footSwing, baseY), 10f)
 
-    // Cloak sways with a delayed phase and whips on strike/recovery.
+    // Layered cloak: same silhouette, each layer sways with a delayed phase.
     val capePush = (pose.strike * 0.7f + pose.recovery * 0.9f) * w * 0.16f
-    val cape = Path().apply {
-        moveTo(cx - w * 0.15f, baseY - h * 0.52f)
-        quadraticTo(
-            cx - w * 0.45f - capePush - sway * w * 0.06f,
-            baseY - h * 0.40f - sway * h * 0.05f,
-            cx - w * 0.30f - capePush,
-            baseY - h * 0.04f + sway * h * 0.02f
+    fun buildCape(path: Path, phase: Float, inset: Float) {
+        val s = sin((capePhase + phase).toDouble()).toFloat()
+        path.reset()
+        path.moveTo(cx - w * 0.15f, baseY - h * 0.52f)
+        path.quadraticTo(
+            cx - w * 0.45f - capePush - s * w * 0.06f + inset,
+            baseY - h * 0.40f - s * h * 0.05f,
+            cx - w * 0.30f - capePush + inset,
+            baseY - h * 0.04f + s * h * 0.02f
         )
-        quadraticTo(cx - w * 0.08f, baseY - h * 0.12f, cx + w * 0.06f, baseY - h * 0.48f)
-        close()
+        path.quadraticTo(
+            cx - w * 0.08f + inset * 0.4f,
+            baseY - h * 0.12f,
+            cx + w * 0.06f + inset * 0.2f,
+            baseY - h * 0.48f
+        )
+        path.close()
     }
-    drawPath(cape, armor.cloth.copy(alpha = 0.88f))
-    drawPath(cape, LaInk, style = Stroke(2.5f))
+    buildCape(paths.capeBack, -0.62f, w * 0.035f)
+    buildCape(paths.capeMid, -0.30f, w * 0.018f)
+    buildCape(paths.capeFront, 0f, 0f)
+    drawPath(paths.capeBack, shade.shadowColor.copy(alpha = 0.40f))
+    drawPath(paths.capeMid, armor.cloth.copy(alpha = 0.68f))
+    drawPath(
+        paths.capeFront,
+        Brush.linearGradient(
+            listOf(shade.lightColor, armor.cloth, shade.shadowColor),
+            start = Offset(cx - w * 0.34f, baseY - h * 0.52f),
+            end = Offset(cx + w * 0.08f, baseY - h * 0.02f)
+        )
+    )
+    drawPath(paths.capeFront, LaInk, style = Stroke(shade.outlineWidth))
+    paths.capeRim.reset()
+    paths.capeRim.moveTo(cx - w * 0.15f, baseY - h * 0.52f)
+    paths.capeRim.quadraticTo(
+        cx - w * 0.45f - capePush, baseY - h * 0.40f,
+        cx - w * 0.30f - capePush, baseY - h * 0.04f
+    )
+    drawPath(paths.capeRim, shade.rimColor, style = Stroke(shade.rimWidth))
+
+    // Legs: thigh, knee, shin, boot.
+    val footSwing = pose.strike * 10f
+    val hipL = Offset(cx - w * 0.08f, baseY - h * 0.24f)
+    val kneeL = Offset(cx - w * 0.11f - footSwing * 0.5f, baseY - h * 0.13f)
+    val ankleL = Offset(cx - w * 0.12f - footSwing, baseY - h * 0.02f)
+    val hipR = Offset(cx + w * 0.08f, baseY - h * 0.24f)
+    val kneeR = Offset(cx + w * 0.11f + footSwing * 0.5f, baseY - h * 0.13f)
+    val ankleR = Offset(cx + w * 0.12f + footSwing, baseY - h * 0.02f)
+    laContact(hipL, w * 0.075f)
+    laContact(hipR, w * 0.075f)
+    laSegmentedLimb(hipL, kneeL, ankleL, shade, 11f)
+    laSegmentedLimb(hipR, kneeR, ankleR, shade, 11f)
+    drawOval(shade.shadowColor, Offset(ankleL.x - w * 0.05f, ankleL.y - h * 0.01f), Size(w * 0.11f, h * 0.045f))
+    drawOval(shade.shadowColor, Offset(ankleR.x - w * 0.05f, ankleR.y - h * 0.01f), Size(w * 0.11f, h * 0.045f))
 
     // Torso breathing: scaleY grows 1.00..1.03, scaleX narrows to keep volume.
     val torsoTop = baseY - h * 0.55f * (1f + breath * 0.03f)
     val torsoHalf = w * 0.17f * (1f - breath * 0.015f)
-    val torso = Path().apply {
-        moveTo(cx - torsoHalf, torsoTop + h * 0.02f)
-        lineTo(cx + torsoHalf, torsoTop)
-        lineTo(cx + torsoHalf + w * 0.02f, baseY - h * 0.24f)
-        lineTo(cx - torsoHalf - w * 0.02f, baseY - h * 0.24f)
-        close()
-    }
-    drawPath(torso, armor.cloth)
-    drawPath(torso, LaInk, style = Stroke(3f))
-    if (armor.chain) drawPath(torso, Color.White.copy(alpha = 0.16f), style = Stroke(1.5f))
+    paths.torso.reset()
+    paths.torso.moveTo(cx - torsoHalf, torsoTop + h * 0.02f)
+    paths.torso.lineTo(cx + torsoHalf, torsoTop)
+    paths.torso.lineTo(cx + torsoHalf + w * 0.02f, baseY - h * 0.24f)
+    paths.torso.lineTo(cx - torsoHalf - w * 0.02f, baseY - h * 0.24f)
+    paths.torso.close()
+    drawPath(
+        paths.torso,
+        Brush.linearGradient(
+            listOf(shade.lightColor, armor.cloth, shade.shadowColor),
+            start = Offset(cx - torsoHalf, torsoTop),
+            end = Offset(cx + torsoHalf, baseY - h * 0.24f)
+        )
+    )
+    drawPath(paths.torso, LaInk, style = Stroke(3f))
+    if (armor.chain) drawPath(paths.torso, Color.White.copy(alpha = 0.16f), style = Stroke(1.5f))
+    paths.torsoRim.reset()
+    paths.torsoRim.moveTo(cx - torsoHalf, torsoTop + h * 0.02f)
+    paths.torsoRim.lineTo(cx - torsoHalf - w * 0.02f, baseY - h * 0.24f)
+    drawPath(paths.torsoRim, shade.rimColor, style = Stroke(shade.rimWidth))
     if (armor.plated) {
         drawRoundRect(
-            LaSteel,
-            Offset(cx - w * 0.14f, torsoTop + h * 0.03f),
-            Size(w * 0.28f, h * 0.14f),
-            CornerRadius(8f, 8f)
+            brush = Brush.linearGradient(
+                listOf(shade.lightColor, LaSteel, shade.shadowColor),
+                start = Offset(cx - w * 0.14f, torsoTop + h * 0.03f),
+                end = Offset(cx + w * 0.14f, torsoTop + h * 0.17f)
+            ),
+            topLeft = Offset(cx - w * 0.14f, torsoTop + h * 0.03f),
+            size = Size(w * 0.28f, h * 0.14f),
+            cornerRadius = CornerRadius(8f, 8f)
         )
     }
 
-    // Back (shield) arm: the shield lifts on a hurt recoil.
+    // Shield arm: shoulder, elbow, hand; the shield lifts on a hurt recoil.
     val shieldLift = shieldRaise * h * 0.14f
-    drawLine(armor.cloth, Offset(cx - w * 0.15f, torsoTop + h * 0.08f), Offset(cx - w * 0.34f, torsoTop + h * 0.20f - shieldLift), 11f)
-    val shield = Path().apply {
-        moveTo(cx - w * 0.46f, torsoTop + h * 0.18f - shieldLift)
-        lineTo(cx - w * 0.28f, torsoTop + h * 0.14f - shieldLift)
-        lineTo(cx - w * 0.28f, torsoTop + h * 0.42f - shieldLift)
-        quadraticTo(
-            cx - w * 0.38f, torsoTop + h * 0.50f - shieldLift,
-            cx - w * 0.46f, torsoTop + h * 0.38f - shieldLift
+    val shoulderL = Offset(cx - w * 0.15f, torsoTop + h * 0.08f)
+    val elbowL = Offset(cx - w * 0.24f, torsoTop + h * 0.14f - shieldLift * 0.4f)
+    val handL = Offset(cx - w * 0.34f, torsoTop + h * 0.20f - shieldLift)
+    laContact(shoulderL, w * 0.07f)
+    laSegmentedLimb(shoulderL, elbowL, handL, shade, 11f)
+    paths.shield.reset()
+    paths.shield.moveTo(cx - w * 0.46f, torsoTop + h * 0.18f - shieldLift)
+    paths.shield.lineTo(cx - w * 0.28f, torsoTop + h * 0.14f - shieldLift)
+    paths.shield.lineTo(cx - w * 0.28f, torsoTop + h * 0.42f - shieldLift)
+    paths.shield.quadraticTo(
+        cx - w * 0.38f, torsoTop + h * 0.50f - shieldLift,
+        cx - w * 0.46f, torsoTop + h * 0.38f - shieldLift
+    )
+    paths.shield.close()
+    drawPath(
+        paths.shield,
+        Brush.linearGradient(
+            listOf(shade.lightColor, armor.cloth, shade.shadowColor),
+            start = Offset(cx - w * 0.46f, torsoTop + h * 0.14f - shieldLift),
+            end = Offset(cx - w * 0.28f, torsoTop + h * 0.44f - shieldLift)
         )
-        close()
-    }
-    drawPath(shield, armor.cloth.copy(alpha = 0.92f))
-    drawPath(shield, LaInk, style = Stroke(2.5f))
-    drawLine(LaGold.copy(alpha = 0.65f), Offset(cx - w * 0.43f, torsoTop + h * 0.30f - shieldLift), Offset(cx - w * 0.31f, torsoTop + h * 0.30f - shieldLift), 2f)
+    )
+    drawPath(paths.shield, LaInk, style = Stroke(2.5f))
+    drawLine(
+        LaGold.copy(alpha = 0.65f),
+        Offset(cx - w * 0.43f, torsoTop + h * 0.30f - shieldLift),
+        Offset(cx - w * 0.31f, torsoTop + h * 0.30f - shieldLift),
+        2f
+    )
 
-    // Head: bob with the breath, tilt on hurt, blink on a fixed cadence.
+    // Head: dark neck, shaded face, jaw/chin, cheek, helmet rim, two eyes.
     val rawHeadY = torsoTop - h * 0.10f - breath * h * 0.018f
     val headCenterX = cx + headTilt * w * 0.004f
     val headCenterY = rawHeadY + h * 0.03f
@@ -253,70 +392,143 @@ private fun DrawScope.drawLaKnight(
         return Offset(headCenterX + rx * headCos - ry * headSin, headCenterY + rx * headSin + ry * headCos)
     }
     val headY = rawHeadY
-    drawCircle(LaCream, w * 0.13f, Offset(headCenterX, headCenterY))
-    val helm = Path().apply {
-        moveTo(headPoint(cx - w * 0.16f, headY).x, headPoint(cx - w * 0.16f, headY).y)
-        quadraticTo(
-            headPoint(cx, headY - h * 0.19f).x, headPoint(cx, headY - h * 0.19f).y,
-            headPoint(cx + w * 0.16f, headY).x, headPoint(cx + w * 0.16f, headY).y
+    paths.neck.reset()
+    paths.neck.moveTo(cx - w * 0.075f, torsoTop + h * 0.01f)
+    paths.neck.quadraticTo(cx, torsoTop - h * 0.02f, cx + w * 0.075f, torsoTop + h * 0.01f)
+    paths.neck.lineTo(cx + w * 0.06f, headCenterY + h * 0.04f)
+    paths.neck.quadraticTo(cx, headCenterY + h * 0.07f, cx - w * 0.06f, headCenterY + h * 0.04f)
+    paths.neck.close()
+    drawPath(paths.neck, LaNight)
+    drawPath(paths.neck, LaInk, style = Stroke(2f))
+    drawCircle(
+        brush = Brush.radialGradient(
+            listOf(shade.lightColor, LaCream, shade.shadowColor),
+            center = Offset(headCenterX - w * 0.04f, headCenterY - h * 0.04f),
+            radius = w * 0.20f
+        ),
+        radius = w * 0.13f,
+        center = Offset(headCenterX, headCenterY)
+    )
+    paths.jaw.reset()
+    val jawL = headPoint(cx - w * 0.06f, headY + h * 0.09f)
+    val jawC = headPoint(cx, headY + h * 0.12f)
+    val jawR = headPoint(cx + w * 0.06f, headY + h * 0.09f)
+    paths.jaw.moveTo(jawL.x, jawL.y)
+    paths.jaw.quadraticTo(jawC.x, jawC.y, jawR.x, jawR.y)
+    drawPath(paths.jaw, shade.lightColor.copy(alpha = 0.85f), style = Stroke(2.5f))
+    drawOval(
+        shade.rimColor.copy(alpha = 0.50f),
+        Offset(headCenterX - w * 0.095f, headCenterY - h * 0.005f),
+        Size(w * 0.06f, h * 0.028f)
+    )
+
+    paths.helm.reset()
+    val helmA = headPoint(cx - w * 0.16f, headY)
+    val helmTop = headPoint(cx, headY - h * 0.19f)
+    val helmB = headPoint(cx + w * 0.16f, headY)
+    val helmInB = headPoint(cx + w * 0.12f, headY - h * 0.05f)
+    val helmInA = headPoint(cx - w * 0.12f, headY - h * 0.05f)
+    paths.helm.moveTo(helmA.x, helmA.y)
+    paths.helm.quadraticTo(helmTop.x, helmTop.y, helmB.x, helmB.y)
+    paths.helm.lineTo(helmInB.x, helmInB.y)
+    paths.helm.lineTo(helmInA.x, helmInA.y)
+    paths.helm.close()
+    val helmColor = if (armor.plated) LaHelm else armor.cloth
+    drawPath(
+        paths.helm,
+        Brush.linearGradient(
+            listOf(shade.lightColor, helmColor, shade.shadowColor),
+            start = Offset(helmA.x, helmTop.y),
+            end = Offset(helmB.x, headY)
         )
-        lineTo(headPoint(cx + w * 0.12f, headY - h * 0.05f).x, headPoint(cx + w * 0.12f, headY - h * 0.05f).y)
-        lineTo(headPoint(cx - w * 0.12f, headY - h * 0.05f).x, headPoint(cx - w * 0.12f, headY - h * 0.05f).y)
-        close()
-    }
-    drawPath(helm, if (armor.plated) LaHelm else armor.cloth)
-    drawPath(helm, LaInk, style = Stroke(2.5f))
+    )
+    drawPath(paths.helm, LaInk, style = Stroke(2.5f))
+    paths.helmRim.reset()
+    paths.helmRim.moveTo(helmInA.x, helmInA.y)
+    paths.helmRim.lineTo(helmA.x, helmA.y)
+    paths.helmRim.quadraticTo(helmTop.x, helmTop.y, helmB.x, helmB.y)
+    drawPath(paths.helmRim, shade.rimColor, style = Stroke(shade.rimWidth))
+    paths.helmShine.reset()
+    val shineA = headPoint(cx - w * 0.11f, headY - h * 0.09f)
+    val shineB = headPoint(cx - w * 0.03f, headY - h * 0.15f)
+    paths.helmShine.moveTo(shineA.x, shineA.y)
+    paths.helmShine.quadraticTo(
+        headPoint(cx - w * 0.09f, headY - h * 0.15f).x,
+        headPoint(cx - w * 0.09f, headY - h * 0.15f).y,
+        shineB.x, shineB.y
+    )
+    drawPath(paths.helmShine, Color.White.copy(alpha = 0.50f), style = Stroke(2f))
     if (armor.chain) {
         val crestA = headPoint(cx - w * 0.09f, headY - h * 0.07f)
         val crestB = headPoint(cx + w * 0.09f, headY - h * 0.07f)
         drawLine(Color.White.copy(alpha = 0.30f), crestA, crestB, 1.5f)
     }
-    val eye = headPoint(cx + w * 0.065f, headY + h * 0.035f)
+
+    val eyeL = headPoint(cx - w * 0.035f, headY + h * 0.035f)
+    val eyeR = headPoint(cx + w * 0.065f, headY + h * 0.035f)
     if (blink > 0.05f) {
-        val lidA = headPoint(cx + w * 0.02f, headY + h * 0.035f)
-        val lidB = headPoint(cx + w * 0.10f, headY + h * 0.035f)
-        drawLine(LaInk, lidA, lidB, 2.5f)
+        drawLine(
+            LaInk,
+            headPoint(cx - w * 0.065f, headY + h * 0.035f),
+            headPoint(cx - w * 0.005f, headY + h * 0.035f),
+            2.5f
+        )
+        drawLine(
+            LaInk,
+            headPoint(cx + w * 0.035f, headY + h * 0.035f),
+            headPoint(cx + w * 0.095f, headY + h * 0.035f),
+            2.5f
+        )
     } else {
-        drawCircle(LaInk, 3f, eye)
+        drawCircle(LaInk, 3f, eyeL)
+        drawCircle(LaInk, 3f, eyeR)
+        drawCircle(Color.White.copy(alpha = 0.75f), 1f, Offset(eyeL.x - 0.8f, eyeL.y - 0.8f))
+        drawCircle(Color.White.copy(alpha = 0.75f), 1f, Offset(eyeR.x - 0.8f, eyeR.y - 0.8f))
     }
 
-    // Sword arm: shoulder is the pivot, the forearm and blade rotate together.
-    val shoulderX = cx + w * 0.15f
-    val shoulderY = torsoTop + h * 0.10f
-    val handX = shoulderX + w * 0.24f * (1f + pose.strike * 0.2f)
-    val handYBase = shoulderY + h * 0.04f - pose.recovery * h * 0.02f
-
+    // Sword arm: shoulder, elbow, hand, then hilt and blade.
+    val shoulderR = Offset(cx + w * 0.15f, torsoTop + h * 0.10f)
+    val handX = shoulderR.x + w * 0.24f * (1f + pose.strike * 0.2f)
+    val handYBase = shoulderR.y + h * 0.04f - pose.recovery * h * 0.02f
     val armLift = victoryLift * 0.85f * h * 0.16f
-    val handY = handYBase - armLift
+    val hand = Offset(handX, handYBase - armLift)
+    val elbowR = Offset(
+        shoulderR.x + w * 0.12f,
+        shoulderR.y + h * 0.06f - pose.strike * h * 0.02f - armLift * 0.5f
+    )
+    laContact(shoulderR, w * 0.07f)
+    laSegmentedLimb(shoulderR, elbowR, hand, shade, 11f)
+
     val rad = Math.toRadians((pose.bladeAngle - victoryLift * 18f).toDouble()).toFloat()
     val dx = sin(rad) * h * 0.40f * blade.lengthMul
     val dy = -cos(rad) * h * 0.40f * blade.lengthMul
     val tipX = handX + dx
-    val tipY = handY + dy
-
-    // Blade trail is an arc swept behind the tip during the fast strike.
+    val tipY = hand.y + dy
     if (pose.trail > 0.04f) {
-        val arc = Path().apply {
-            moveTo(handX - dx * 0.30f, handY - dy * 0.30f)
-            quadraticTo(
-                handX + dx * 0.70f - dy * 0.55f,
-                handY + dy * 0.70f + dx * 0.55f,
-                tipX, tipY
-            )
-        }
-        drawPath(arc, Color.White.copy(alpha = 0.50f * pose.trail), style = Stroke(5f))
-        drawPath(arc, blade.color.copy(alpha = 0.35f * pose.trail), style = Stroke(11f))
+        paths.arc.reset()
+        paths.arc.moveTo(handX - dx * 0.30f, hand.y - dy * 0.30f)
+        paths.arc.quadraticTo(
+            handX + dx * 0.70f - dy * 0.55f,
+            hand.y + dy * 0.70f + dx * 0.55f,
+            tipX, tipY
+        )
+        drawPath(paths.arc, Color.White.copy(alpha = 0.50f * pose.trail), style = Stroke(5f))
+        drawPath(paths.arc, blade.color.copy(alpha = 0.35f * pose.trail), style = Stroke(11f))
     }
-    drawLine(LaWood, Offset(handX - dx * 0.14f, handY - dy * 0.14f), Offset(handX, handY), 7f)
+    drawLine(LaWood, Offset(handX - dx * 0.14f, hand.y - dy * 0.14f), hand, 7f)
     drawLine(
-        brush = Brush.linearGradient(listOf(blade.color, Color.White, blade.color), start = Offset(handX, handY), end = Offset(tipX, tipY)),
-        start = Offset(handX, handY), end = Offset(tipX, tipY),
+        brush = Brush.linearGradient(
+            listOf(blade.color, Color.White, blade.color),
+            start = hand,
+            end = Offset(tipX, tipY)
+        ),
+        start = hand,
+        end = Offset(tipX, tipY),
         strokeWidth = 9f * blade.widthMul
     )
     if (hurtFlash > 0f) {
         drawCircle(Color.White.copy(alpha = 0.35f * hurtFlash), w * 0.34f, Offset(cx, baseY - h * 0.42f))
     }
-    // Keep bodyTilt visually present as a lean of the whole silhouette.
     if (bodyTilt != 0f) {
         drawLine(
             LaGold.copy(alpha = 0.18f),
@@ -328,9 +540,9 @@ private fun DrawScope.drawLaKnight(
 }
 
 /**
- * Animated vector knight. Breathing, blinking and cloak sway run on a
- * deterministic clock; attack/hurt/victory run on Animatable timelines with
- * anticipation, follow-through and spring recoil.
+ * Animated vector knight. One LaunchedEffect owns the animation event id and
+ * the timelines, so every new trigger starts from a fresh id with no stale
+ * effect racing it. Breathing, blinking and cloak sway use one continuous clock.
  */
 @Composable
 fun LivingHero(
@@ -339,41 +551,59 @@ fun LivingHero(
     animation: CombatAnimationState,
     modifier: Modifier = Modifier
 ) {
-    val clock = remember { LaMotionClock() }
-    var animEpoch by remember { mutableIntStateOf(0) }
-
-    val attack = remember { Animatable(0f) }
-    val hurt = remember { Animatable(0f) }
-    val victory = remember { Animatable(0f) }
-    val hurtFlash = remember { Animatable(0f) }
-
-    val breath by rememberInfiniteTransition(label = "living-hero-breath").animateFloat(
+    val transition = rememberInfiniteTransition(label = "living-hero-motion")
+    val clockSeconds by transition.animateFloat(
+        initialValue = 0f, targetValue = 3600f,
+        animationSpec = infiniteRepeatable(tween(3_600_000, easing = LinearEasing), RepeatMode.Restart),
+        label = "hero-clock"
+    )
+    val breath by transition.animateFloat(
         initialValue = 0f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(1100, easing = EaseIn), RepeatMode.Reverse),
         label = "hero-breath"
     )
-    val capePhase by rememberInfiniteTransition(label = "living-hero-cape").animateFloat(
+    val capePhase by transition.animateFloat(
         initialValue = 0f, targetValue = (2f * PI).toFloat(),
         animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart),
         label = "hero-sway"
     )
-    val bobPhase by rememberInfiniteTransition(label = "living-hero-bob").animateFloat(
+    val bobPhase by transition.animateFloat(
         initialValue = 0f, targetValue = (2f * PI).toFloat(),
         animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart),
         label = "hero-bob"
     )
 
-    LaunchedEffect(animation, animEpoch) {
+    // Event id: the ONLY writer is the single animation effect below. It is
+    // incremented before any timeline is touched and captured as `myId`, so a
+    // superseded run can never set state after a newer trigger. Because the
+    // increment and the animation live in one effect, there is no ordering race
+    // between a writer effect and a reader effect keyed on the id.
+    var animEventId by remember { mutableIntStateOf(0) }
+    val attack = remember { Animatable(0f) }
+    val hurt = remember { Animatable(0f) }
+    val victory = remember { Animatable(0f) }
+    val hurtFlash = remember { Animatable(0f) }
+    val impact = remember { Animatable(0f) }
+
+    LaunchedEffect(animation) {
+        val myId = ++animEventId
         when (animation) {
             CombatAnimationState.HERO_ATTACK -> {
                 attack.snapTo(0f)
                 attack.animateTo(1f, tween(500, easing = LinearEasing))
+                if (myId != animEventId) return@LaunchedEffect
+                impact.snapTo(1f)
+                impact.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 260f))
             }
             CombatAnimationState.HERO_HURT -> {
                 hurt.snapTo(-1f)
-                hurt.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 170f))
+                hurt.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 220f))
+                if (myId != animEventId) return@LaunchedEffect
                 hurtFlash.snapTo(1f)
                 hurtFlash.animateTo(0f, tween(260, easing = EaseOut))
+                if (myId != animEventId) return@LaunchedEffect
+                impact.snapTo(1f)
+                impact.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 260f))
             }
             CombatAnimationState.VICTORY -> {
                 victory.snapTo(0f)
@@ -383,22 +613,35 @@ fun LivingHero(
                 attack.snapTo(0f)
                 hurt.snapTo(0f)
                 victory.snapTo(0f)
+                impact.snapTo(0f)
             }
         }
     }
 
     val look = remember(armorId) { laArmor(armorId) }
     val blade = remember(swordId) { laSword(swordId) }
+    val shade = remember(armorId) { laShade(look.cloth) }
+    val paths = remember { LaKnightPaths() }
 
-    Canvas(modifier.size(160.dp, 190.dp)) {
-        val seconds = clock.value
-        val sway = sin(capePhase.toDouble()).toFloat()
+    Canvas(
+        modifier.size(160.dp, 190.dp).graphicsLayer {
+            // Impact squash/stretch: 14% wide, 12% flat, springy overshoot.
+            val p = impact.value
+            scaleX = 1f + p * 0.14f
+            scaleY = 1f - p * 0.12f
+        }
+    ) {
+        // Animatable reads stay in the draw phase.
+        val attackValue = attack.value
+        val hurtValue = hurt.value
+        val victoryValue = victory.value
+        val flashValue = hurtFlash.value
         val bob = sin(bobPhase.toDouble()).toFloat()
-        val blink = laBlink(seconds)
+        val blink = laBlink(clockSeconds)
 
-        val pose = laHeroPose(CombatAnimationState.HERO_ATTACK, attack.value)
+        val pose = laHeroPose(CombatAnimationState.HERO_ATTACK, attackValue)
         val hurtPose = laHeroPose(CombatAnimationState.HERO_HURT, 1f)
-        val victoryPose = laHeroPose(CombatAnimationState.VICTORY, victory.value)
+        val victoryPose = laHeroPose(CombatAnimationState.VICTORY, victoryValue)
         val mixed = when (animation) {
             CombatAnimationState.HERO_ATTACK -> pose
             CombatAnimationState.HERO_HURT -> hurtPose
@@ -406,53 +649,41 @@ fun LivingHero(
             else -> pose
         }
 
-        val unclampedHurt = hurt.value
-        val recoil = unclampedHurt * -22f
-        val headTilt = unclampedHurt.coerceIn(-1f, 1f) * 16f
+        val recoil = hurtValue * 22f
+        val headTilt = -hurtValue * 14f
         val bounce = when (animation) {
-            CombatAnimationState.VICTORY -> sin(victory.value * 2f * PI).toFloat().coerceAtLeast(0f) * 12f
+            CombatAnimationState.VICTORY -> sin(victoryValue * 2f * PI).toFloat().coerceAtLeast(0f) * 12f
             CombatAnimationState.HERO_ATTACK -> mixed.strike * 5f
             else -> 0f
         }
         val shieldRaise = if (animation == CombatAnimationState.HERO_HURT) {
-            unclampedHurt.coerceIn(0f, 1f)
+            (-hurtValue).coerceIn(0f, 1f)
         } else 0f
-        val bodyTilt = if (animation == CombatAnimationState.HERO_HURT) -14f * unclampedHurt.coerceIn(-1f, 1f) else mixed.lean
+        val bodyTilt = if (animation == CombatAnimationState.HERO_HURT) -14f * hurtValue else mixed.lean
 
         drawLaKnight(
             armor = look,
             blade = blade,
             pose = mixed,
             breath = breath,
-            sway = sway,
+            capePhase = capePhase,
             headTilt = headTilt,
             bodyTilt = bodyTilt,
             shieldRaise = shieldRaise,
             recoil = recoil,
             bounce = bounce + bob * 2f,
             blink = blink,
-            hurtFlash = hurtFlash.value,
-            victoryLift = if (animation == CombatAnimationState.VICTORY) victory.value else 0f
+            hurtFlash = flashValue,
+            victoryLift = if (animation == CombatAnimationState.VICTORY) victoryValue else 0f,
+            shade = shade,
+            paths = paths
         )
-    }
-
-    // A new non-idle state arriving with the same enum value must restart the
-    // timeline; key an epoch on state transitions that begin at one.
-    LaunchedEffect(animation) {
-        if (animation != CombatAnimationState.IDLE) animEpoch++
-    }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            withFrameNanos { now -> clock.tick(now) }
-        }
     }
 }
 
 /**
- * Animated vector creature. Idle squash/stretch, delayed antenna sway and
- * blinking run on a deterministic clock; hurt, phase changes and death use
- * eased Animatable timelines.
+ * Animated vector creature. Delayed death (180 ms hold, then 440 ms sink/fade),
+ * directional hurt recoil, impact squash/stretch and drooping appendages.
  */
 @Composable
 fun LivingCreature(
@@ -463,38 +694,48 @@ fun LivingCreature(
     dying: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val clock = remember { LaMotionClock() }
-
-    val hurtAnim = remember { Animatable(0f) }
-    val dieAnim = remember { Animatable(0f) }
-    val phaseAnim = remember { Animatable(0f) }
-
-    val breath by rememberInfiniteTransition(label = "living-creature-breath").animateFloat(
+    val transition = rememberInfiniteTransition(label = "living-creature-motion")
+    val clockSeconds by transition.animateFloat(
+        initialValue = 0f, targetValue = 3600f,
+        animationSpec = infiniteRepeatable(tween(3_600_000, easing = LinearEasing), RepeatMode.Restart),
+        label = "creature-clock"
+    )
+    val breath by transition.animateFloat(
         initialValue = 0f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(1250, easing = EaseIn), RepeatMode.Reverse),
         label = "creature-breath"
     )
-    val appendagePhase by rememberInfiniteTransition(label = "living-creature-sway").animateFloat(
+    val appendagePhase by transition.animateFloat(
         initialValue = 0f, targetValue = (2f * PI).toFloat(),
         animationSpec = infiniteRepeatable(tween(1700, easing = LinearEasing), RepeatMode.Restart),
         label = "creature-sway"
     )
-    val auraPhase by rememberInfiniteTransition(label = "living-creature-aura").animateFloat(
+    val auraPhase by transition.animateFloat(
         initialValue = 0f, targetValue = (2f * PI).toFloat(),
         animationSpec = infiniteRepeatable(tween(if (phase > 1) 900 else 2400, easing = LinearEasing), RepeatMode.Restart),
         label = "creature-aura"
     )
 
+    val hurtAnim = remember { Animatable(0f) }
+    val dieAnim = remember { Animatable(0f) }
+    val phaseAnim = remember { Animatable(0f) }
+    val impact = remember { Animatable(0f) }
+
     LaunchedEffect(hurt) {
         if (hurt) {
             hurtAnim.snapTo(1f)
             hurtAnim.animateTo(0f, tween(320, easing = EaseOut))
+            impact.snapTo(1f)
+            impact.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 260f))
         }
     }
     LaunchedEffect(dying) {
         if (dying) {
             dieAnim.snapTo(0f)
-            dieAnim.animateTo(1f, tween(620, easing = EaseIn))
+            delay(180)
+            dieAnim.animateTo(1f, tween(440, easing = EaseIn))
+        } else {
+            dieAnim.snapTo(0f)
         }
     }
     LaunchedEffect(phase) {
@@ -503,257 +744,237 @@ fun LivingCreature(
     }
 
     val look = remember(monsterId) { laMonster(monsterId) }
-
-    val death = dieAnim.value
-    val flash = hurtAnim.value
-    val aura = sin(auraPhase.toDouble()).toFloat()
-    val appendage = sin(appendagePhase.toDouble() - 0.7f).toFloat()
-    val blink = laBlink(clock.value + 2.5f)
-    val eyeOffset = (operation.ordinal % 3 - 1) * 0.012f
-    val recoil = -flash * 0.10f
-    val rotation = -flash * 8f + death * 22f
-    val scale = (1f - death * 0.18f) * (1f + flash * 0.04f)
-    val sink = death * 0.18f
-    val squash = breath * (1f - death)
+    val shade = remember(monsterId) { laShade(look.tint, rim = Color.White.copy(alpha = 0.42f)) }
+    val paths = remember { LaCreaturePaths() }
 
     Canvas(
         modifier.size(if (look.boss) 190.dp else 150.dp, if (look.boss) 180.dp else 150.dp)
             .graphicsLayer {
-                rotationZ = rotation
-                translationX = recoil * 150f
-                translationY = sink * 150f
-                scaleX = scale
-                scaleY = scale
-                alpha = 1f - death * 0.9f
+                // Animatable reads here run in the layer/draw phase.
+                val d = dieAnim.value
+                val f = hurtAnim.value
+                val punch = impact.value
+                rotationZ = -f * 8f + d * 22f
+                translationX = -f * 0.10f * 150f
+                translationY = d * 0.18f * 150f
+                scaleX = (1f - d * 0.18f) * (1f + punch * 0.14f)
+                scaleY = (1f - d * 0.18f) * (1f - punch * 0.12f)
+                // This composable owns the death fade; the stage stays at 1f.
+                alpha = 1f - d
             }
     ) {
+        val death = dieAnim.value
+        val flash = hurtAnim.value
+        val phaseValue = phaseAnim.value
+        val aura = sin(auraPhase.toDouble()).toFloat()
+        val appendage = sin(appendagePhase.toDouble() - 0.7f).toFloat()
+        val blink = laBlink(clockSeconds + 2.5f)
+        val eyeOffset = (operation.ordinal % 3 - 1) * 0.012f
+        val squash = breath * (1f - death)
+
         val w = size.width
         val h = size.height
         val cx = w * 0.5f
         val cy = h * 0.5f
+        val droop = death * h * 0.14f
+        val bodyBrush = Brush.radialGradient(
+            listOf(shade.lightColor, look.tint, shade.shadowColor),
+            center = Offset(cx, cy - h * 0.17f),
+            radius = h * 0.50f
+        )
 
-        drawOval(Color.Black.copy(alpha = 0.30f * (1f - death)), Offset(w * 0.16f, h * 0.88f), Size(w * 0.68f, h * 0.07f))
+        drawOval(
+            Color.Black.copy(alpha = 0.30f * (1f - death)),
+            Offset(w * 0.16f, h * 0.88f), Size(w * 0.68f, h * 0.07f)
+        )
 
         if (phase > 1 || look.boss) {
-            val auraRadius = w * (0.42f + phase * 0.03f + aura * 0.04f) * phaseAnim.value
+            val auraRadius = w * (0.42f + phase * 0.03f + aura * 0.04f) * phaseValue
             drawCircle(
                 brush = Brush.radialGradient(
-                    listOf(look.tint.copy(alpha = (0.30f + aura * 0.12f)), Color.Transparent),
+                    listOf(look.tint.copy(alpha = 0.30f + aura * 0.12f), Color.Transparent),
                     center = Offset(cx, cy), radius = auraRadius
                 ),
                 radius = auraRadius, center = Offset(cx, cy)
             )
         }
 
-        // Transformation lives in the layer; geometry stays in local space.
-        val localW = w
-        val localH = h
-        val pivot = Offset(cx, cy)
-        fun bodyPoint(x: Float, y: Float): Offset = Offset(x, y)
-        fun bodyOval(left: Float, top: Float, width: Float, height: Float, color: Color) {
-            val c = bodyPoint(left + width * 0.5f, top + height * 0.5f)
-            drawOval(color, Offset(c.x - width * 0.5f, c.y - height * 0.5f), Size(width, height))
+        fun bodyOval(left: Float, top: Float, width: Float, height: Float, brush: Brush) {
+            drawOval(
+                brush,
+                Offset(left, top),
+                Size(width, height)
+            )
+            drawOval(
+                shade.rimColor.copy(alpha = 0.55f),
+                Offset(left + width * 0.16f, top + height * 0.08f),
+                Size(width * 0.36f, height * 0.10f)
+            )
         }
         fun bodyLine(x1: Float, y1: Float, x2: Float, y2: Float, color: Color, stroke: Float) {
-            drawLine(color, bodyPoint(x1, y1), bodyPoint(x2, y2), stroke)
+            drawLine(color, Offset(x1, y1), Offset(x2, y2), stroke)
         }
-        fun bodyPath(points: List<Offset>, color: Color, stroke: Color? = null) {
-            val path = Path().apply {
-                val first = bodyPoint(points[0].x, points[0].y)
-                moveTo(first.x, first.y)
-                for (i in 1 until points.size) {
-                    val p = bodyPoint(points[i].x, points[i].y)
-                    lineTo(p.x, p.y)
-                }
-                close()
-            }
-            drawPath(path, color)
+        fun bodyPath(path: Path, points: FloatArray, brush: Brush, stroke: Color? = null) {
+            path.reset()
+            path.moveTo(points[0], points[1])
+            for (i in 2 until points.size step 2) path.lineTo(points[i], points[i + 1])
+            path.close()
+            drawPath(path, brush)
             if (stroke != null) drawPath(path, stroke, style = Stroke(2f))
         }
 
-        // Body silhouette, same shape ids as VectorStage, now alive.
-        // The layer already fades the whole actor; keep shape colors opaque.
-        val tinted = look.tint
-        val ink = LaInk
         val squeezeX = 1f + squash * 0.06f
         val squeezeY = 1f - squash * 0.05f
         when (look.shape) {
             0 -> {
                 bodyOval(
-                    localW * 0.5f - localW * 0.34f * squeezeX,
-                    localH * 0.5f - localH * 0.31f * squeezeY,
-                    localW * 0.68f * squeezeX, localH * 0.62f * squeezeY, tinted
+                    w * 0.5f - w * 0.34f * squeezeX,
+                    h * 0.5f - h * 0.31f * squeezeY,
+                    w * 0.68f * squeezeX, h * 0.62f * squeezeY, bodyBrush
                 )
-                bodyOval(localW * 0.30f, localH * 0.32f, localW * 0.24f, localH * 0.12f, tinted.copy(alpha = 0.45f))
-                bodyLine(localW * 0.42f, localH * 0.26f, localW * 0.40f, localH * 0.14f - appendage * localH * 0.07f, tinted, 4f)
-                val feeler = bodyPoint(localW * 0.40f, localH * 0.14f - appendage * localH * 0.07f)
-                drawCircle(LaGold.copy(alpha = 0.8f), localW * 0.03f, feeler)
+                bodyLine(w * 0.42f, h * 0.26f, w * 0.40f, h * 0.14f - appendage * h * 0.07f + droop, shade.lightColor, 4f)
+                drawCircle(LaGold.copy(alpha = 0.8f), w * 0.03f, Offset(w * 0.40f, h * 0.14f - appendage * h * 0.07f + droop))
             }
             1 -> {
-                bodyPath(
-                    listOf(
-                        Offset(localW * 0.28f, localH * 0.38f),
-                        Offset(localW * 0.22f, localH * 0.16f - appendage * localH * 0.06f),
-                        Offset(localW * 0.40f, localH * 0.32f)
-                    ), tinted
-                )
-                bodyPath(
-                    listOf(
-                        Offset(localW * 0.60f, localH * 0.34f),
-                        Offset(localW * 0.72f, localH * 0.14f + appendage * localH * 0.05f),
-                        Offset(localW * 0.74f, localH * 0.40f)
-                    ), tinted
-                )
-                bodyPath(
-                    listOf(
-                        Offset(localW * 0.12f, localH * 0.66f), Offset(localW * 0.26f, localH * 0.38f),
-                        Offset(localW * 0.72f, localH * 0.36f), Offset(localW * 0.90f, localH * 0.58f),
-                        Offset(localW * 0.70f, localH * 0.80f), Offset(localW * 0.18f, localH * 0.80f)
-                    ), tinted, ink
-                )
+                bodyPath(paths.a, floatArrayOf(
+                    w * 0.28f, h * 0.38f,
+                    w * 0.22f, h * 0.16f - appendage * h * 0.06f + droop,
+                    w * 0.40f, h * 0.32f
+                ), bodyBrush)
+                bodyPath(paths.b, floatArrayOf(
+                    w * 0.60f, h * 0.34f,
+                    w * 0.72f, h * 0.14f + appendage * h * 0.05f + droop,
+                    w * 0.74f, h * 0.40f
+                ), bodyBrush)
+                bodyPath(paths.c, floatArrayOf(
+                    w * 0.12f, h * 0.66f, w * 0.26f, h * 0.38f,
+                    w * 0.72f, h * 0.36f, w * 0.90f, h * 0.58f,
+                    w * 0.70f, h * 0.80f, w * 0.18f, h * 0.80f
+                ), bodyBrush, LaInk)
             }
             2 -> {
-                val flap = appendage * localH * 0.08f
-                bodyPath(
-                    listOf(
-                        Offset(localW * 0.40f, localH * 0.42f),
-                        Offset(localW * 0.02f, localH * 0.18f - flap),
-                        Offset(localW * 0.10f, localH * 0.56f + flap * 0.3f)
-                    ), tinted.copy(alpha = 0.85f)
-                )
-                bodyPath(
-                    listOf(
-                        Offset(localW * 0.60f, localH * 0.42f),
-                        Offset(localW * 0.98f, localH * 0.18f - flap),
-                        Offset(localW * 0.90f, localH * 0.56f + flap * 0.3f)
-                    ), tinted.copy(alpha = 0.85f)
-                )
+                val flap = appendage * h * 0.08f
+                bodyPath(paths.a, floatArrayOf(
+                    w * 0.40f, h * 0.42f,
+                    w * 0.02f, h * 0.18f - flap + droop,
+                    w * 0.10f, h * 0.56f + flap * 0.3f + droop * 0.5f
+                ), bodyBrush)
+                bodyPath(paths.b, floatArrayOf(
+                    w * 0.60f, h * 0.42f,
+                    w * 0.98f, h * 0.18f - flap + droop,
+                    w * 0.90f, h * 0.56f + flap * 0.3f + droop * 0.5f
+                ), bodyBrush)
                 bodyOval(
-                    localW * 0.5f - localW * 0.16f * squeezeX,
-                    localH * 0.5f - localH * 0.23f * squeezeY,
-                    localW * 0.32f * squeezeX, localH * 0.46f * squeezeY, tinted
+                    w * 0.5f - w * 0.16f * squeezeX,
+                    h * 0.5f - h * 0.23f * squeezeY,
+                    w * 0.32f * squeezeX, h * 0.46f * squeezeY, bodyBrush
                 )
             }
             3 -> {
-                val box = bodyPoint(localW * 0.5f, localH * 0.5f)
                 drawRoundRect(
-                    tinted,
-                    Offset(box.x - localW * 0.28f * squeezeX, box.y - localH * 0.25f * squeezeY),
-                    Size(localW * 0.56f * squeezeX, localH * 0.50f * squeezeY),
-                    CornerRadius(10f, 10f)
+                    brush = bodyBrush,
+                    topLeft = Offset(w * 0.5f - w * 0.28f * squeezeX, h * 0.5f - h * 0.25f * squeezeY),
+                    size = Size(w * 0.56f * squeezeX, h * 0.50f * squeezeY),
+                    cornerRadius = CornerRadius(10f, 10f)
                 )
-                bodyLine(localW * 0.30f, localH * 0.42f, localW * 0.70f, localH * 0.42f, Color.White.copy(alpha = 0.25f), 2f)
-                bodyLine(localW * 0.30f, localH * 0.58f, localW * 0.70f, localH * 0.58f, Color.White.copy(alpha = 0.25f), 2f)
-                bodyLine(localW * 0.38f, localH * 0.30f, localW * 0.34f, localH * 0.20f - appendage * localH * 0.06f, tinted, 4f)
-                bodyLine(localW * 0.62f, localH * 0.30f, localW * 0.66f, localH * 0.20f - appendage * localH * 0.06f, tinted, 4f)
+                bodyLine(w * 0.30f, h * 0.42f, w * 0.70f, h * 0.42f, Color.White.copy(alpha = 0.28f), 2f)
+                bodyLine(w * 0.30f, h * 0.58f, w * 0.70f, h * 0.58f, Color.White.copy(alpha = 0.18f), 2f)
+                bodyLine(w * 0.38f, h * 0.30f, w * 0.34f, h * 0.20f - appendage * h * 0.06f + droop, shade.lightColor, 4f)
+                bodyLine(w * 0.62f, h * 0.30f, w * 0.66f, h * 0.20f - appendage * h * 0.06f + droop, shade.lightColor, 4f)
             }
             4 -> {
-                val arcCenter = bodyPoint(localW * 0.5f, localH * 0.54f)
                 drawArc(
-                    tinted, -90f, 300f, true,
-                    Offset(arcCenter.x - localW * 0.32f, arcCenter.y - localH * 0.32f),
-                    Size(localW * 0.64f, localH * 0.64f)
+                    brush = bodyBrush, startAngle = -90f, sweepAngle = 300f, useCenter = true,
+                    topLeft = Offset(w * 0.18f, h * 0.22f), size = Size(w * 0.64f, h * 0.64f)
                 )
-                val core = bodyPoint(localW * 0.50f, localH * 0.52f)
-                drawCircle(LaNight.copy(), localW * 0.10f, core)
-                bodyLine(localW * 0.30f, localH * 0.26f, localW * 0.24f, localH * 0.14f - appendage * localH * 0.05f, tinted, 4f)
+                drawCircle(LaNight, w * 0.10f, Offset(w * 0.50f, h * 0.52f))
+                bodyLine(w * 0.30f, h * 0.26f, w * 0.24f, h * 0.14f - appendage * h * 0.05f + droop, shade.lightColor, 4f)
             }
             5 -> {
-                val box = bodyPoint(localW * 0.5f, localH * 0.5f)
                 drawRoundRect(
-                    tinted,
-                    Offset(box.x - localW * 0.26f * squeezeX, box.y - localH * 0.28f * squeezeY),
-                    Size(localW * 0.52f * squeezeX, localH * 0.56f * squeezeY),
-                    CornerRadius(14f, 14f)
+                    brush = bodyBrush,
+                    topLeft = Offset(w * 0.5f - w * 0.26f * squeezeX, h * 0.5f - h * 0.28f * squeezeY),
+                    size = Size(w * 0.52f * squeezeX, h * 0.56f * squeezeY),
+                    cornerRadius = CornerRadius(14f, 14f)
                 )
-                val belt = bodyPoint(localW * 0.5f, localH * 0.53f)
-                drawRect(tinted.copy(alpha = 0.65f), Offset(belt.x - localW * 0.32f, belt.y - localH * 0.05f), Size(localW * 0.64f, localH * 0.10f))
-                bodyLine(localW * 0.36f, localH * 0.28f, localW * 0.36f, localH * 0.76f, Color.White.copy(alpha = 0.30f), 2f)
-                bodyLine(localW * 0.50f, localH * 0.24f, localW * 0.50f, localH * 0.14f - appendage * localH * 0.06f, tinted, 5f)
-                drawCircle(LaGold.copy(alpha = 0.8f), localW * 0.03f, bodyPoint(localW * 0.50f, localH * 0.14f - appendage * localH * 0.06f))
+                drawRect(
+                    brush = Brush.linearGradient(
+                        listOf(shade.lightColor, shade.shadowColor),
+                        start = Offset(w * 0.18f, h * 0.48f), end = Offset(w * 0.82f, h * 0.58f)
+                    ),
+                    topLeft = Offset(w * 0.18f, h * 0.48f), size = Size(w * 0.64f, h * 0.10f)
+                )
+                bodyLine(w * 0.36f, h * 0.28f, w * 0.36f, h * 0.76f, Color.White.copy(alpha = 0.30f), 2f)
+                bodyLine(w * 0.50f, h * 0.24f, w * 0.50f, h * 0.14f - appendage * h * 0.06f + droop, shade.lightColor, 5f)
+                drawCircle(LaGold.copy(alpha = 0.8f), w * 0.03f, Offset(w * 0.50f, h * 0.14f - appendage * h * 0.06f + droop))
             }
             6 -> {
-                val wing = Path().apply {
-                    val a = bodyPoint(localW * 0.20f, localH * 0.56f)
-                    val b = bodyPoint(localW * 0.14f, localH * 0.12f - appendage * localH * 0.06f)
-                    val c = bodyPoint(localW * 0.72f, localH * 0.30f)
-                    val d = bodyPoint(localW * 0.56f, localH * 0.60f)
-                    moveTo(a.x, a.y); quadraticTo(b.x, b.y, c.x, c.y); lineTo(d.x, d.y); close()
-                }
-                drawPath(wing, tinted)
-                drawPath(wing, ink, style = Stroke(2f))
-                drawCircle(tinted, localW * 0.12f, bodyPoint(localW * 0.68f, localH * 0.40f))
+                val b = bodyPoint(w * 0.14f, h * 0.12f - appendage * h * 0.06f + droop)
+                paths.wing.reset()
+                paths.wing.moveTo(w * 0.20f, h * 0.56f)
+                paths.wing.quadraticTo(b.x, b.y, w * 0.72f, h * 0.30f + droop * 0.5f)
+                paths.wing.lineTo(w * 0.56f, h * 0.60f)
+                paths.wing.close()
+                drawPath(paths.wing, bodyBrush)
+                drawPath(paths.wing, LaInk, style = Stroke(2f))
+                drawCircle(bodyBrush, w * 0.12f, Offset(w * 0.68f, h * 0.40f))
             }
             7 -> {
-                bodyPath(
-                    listOf(
-                        Offset(localW * 0.50f, localH * 0.28f),
-                        Offset(localW * 0.16f, localH * 0.82f),
-                        Offset(localW * 0.84f, localH * 0.82f)
-                    ), tinted
-                )
-                bodyOval(localW * 0.34f, localH * 0.22f, localW * 0.32f, localH * 0.30f, tinted.copy(alpha = 0.8f))
-                bodyLine(localW * 0.44f, localH * 0.24f, localW * 0.36f, localH * 0.12f - appendage * localH * 0.06f, tinted, 4f)
+                bodyPath(paths.a, floatArrayOf(
+                    w * 0.50f, h * 0.28f, w * 0.16f, h * 0.82f, w * 0.84f, h * 0.82f
+                ), bodyBrush)
+                bodyOval(w * 0.34f, h * 0.22f, w * 0.32f, h * 0.30f, bodyBrush)
+                bodyLine(w * 0.44f, h * 0.24f, w * 0.36f, h * 0.12f - appendage * h * 0.06f + droop, shade.lightColor, 4f)
             }
             8 -> {
-                val box = bodyPoint(localW * 0.5f, localH * 0.5f)
                 drawRoundRect(
-                    tinted,
-                    Offset(box.x - localW * 0.20f * squeezeX, box.y - localH * 0.30f * squeezeY),
-                    Size(localW * 0.40f * squeezeX, localH * 0.60f * squeezeY),
-                    CornerRadius(24f, 24f)
+                    brush = bodyBrush,
+                    topLeft = Offset(w * 0.5f - w * 0.20f * squeezeX, h * 0.5f - h * 0.30f * squeezeY),
+                    size = Size(w * 0.40f * squeezeX, h * 0.60f * squeezeY),
+                    cornerRadius = CornerRadius(24f, 24f)
                 )
-                drawCircle(LaCream.copy(), localW * 0.09f, bodyPoint(localW * 0.50f, localH * 0.34f))
-                bodyLine(localW * 0.32f, localH * 0.56f, localW * 0.68f, localH * 0.56f, Color.White.copy(alpha = 0.35f), 2f)
-                bodyLine(localW * 0.42f, localH * 0.22f, localW * 0.38f, localH * 0.12f - appendage * localH * 0.05f, tinted, 4f)
+                drawCircle(LaCream, w * 0.09f, Offset(w * 0.50f, h * 0.34f))
+                bodyLine(w * 0.32f, h * 0.56f, w * 0.68f, h * 0.56f, Color.White.copy(alpha = 0.35f), 2f)
+                bodyLine(w * 0.42f, h * 0.22f, w * 0.38f, h * 0.12f - appendage * h * 0.05f + droop, shade.lightColor, 4f)
             }
             else -> {
-                bodyPath(
-                    listOf(
-                        Offset(localW * 0.50f, localH * 0.12f),
-                        Offset(localW * 0.86f, localH * 0.82f),
-                        Offset(localW * 0.14f, localH * 0.82f)
-                    ), tinted
-                )
-                drawCircle(LaGold.copy(alpha = 0.9f), localW * 0.05f, bodyPoint(localW * 0.50f, localH * 0.26f))
-                bodyLine(localW * 0.30f, localH * 0.60f, localW * 0.70f, localH * 0.60f, LaGold.copy(alpha = 0.5f), 2f)
+                bodyPath(paths.d, floatArrayOf(
+                    w * 0.50f, h * 0.12f, w * 0.86f, h * 0.82f, w * 0.14f, h * 0.82f
+                ), bodyBrush)
+                drawCircle(LaGold.copy(alpha = 0.9f), w * 0.05f, Offset(w * 0.50f, h * 0.26f))
+                bodyLine(w * 0.30f, h * 0.60f, w * 0.70f, h * 0.60f, LaGold.copy(alpha = 0.5f), 2f)
             }
         }
 
         // Eyes glow on later phases and close briefly on the blink cadence.
-        val eye = bodyPoint(localW * (0.42f + eyeOffset), localH * 0.50f)
-        val eye2 = bodyPoint(localW * (0.58f + eyeOffset), localH * 0.50f)
-        val eyeRadius = localW * 0.035f
+        val eye = Offset(w * (0.42f + eyeOffset), h * 0.50f)
+        val eye2 = Offset(w * (0.58f + eyeOffset), h * 0.50f)
+        val eyeRadius = w * 0.035f
         val glow = if (phase > 1) 0.30f + aura * 0.25f else 0f
         if (blink > 0.05f) {
-            drawLine(ink, Offset(eye.x - eyeRadius, eye.y), Offset(eye.x + eyeRadius, eye.y), 2.5f)
-            drawLine(ink, Offset(eye2.x - eyeRadius, eye2.y), Offset(eye2.x + eyeRadius, eye2.y), 2.5f)
+            drawLine(LaInk, Offset(eye.x - eyeRadius, eye.y), Offset(eye.x + eyeRadius, eye.y), 2.5f)
+            drawLine(LaInk, Offset(eye2.x - eyeRadius, eye2.y), Offset(eye2.x + eyeRadius, eye2.y), 2.5f)
         } else {
             if (glow > 0f) {
                 drawCircle(look.tint.copy(alpha = glow), eyeRadius * 2.6f, eye)
                 drawCircle(look.tint.copy(alpha = glow), eyeRadius * 2.6f, eye2)
             }
-            drawCircle(Color.White.copy(), eyeRadius, eye)
-            drawCircle(Color.White.copy(), eyeRadius, eye2)
-            drawCircle(ink, eyeRadius * 0.45f, eye)
-            drawCircle(ink, eyeRadius * 0.45f, eye2)
+            drawCircle(Color.White, eyeRadius, eye)
+            drawCircle(Color.White, eyeRadius, eye2)
+            drawCircle(LaInk, eyeRadius * 0.45f, eye)
+            drawCircle(LaInk, eyeRadius * 0.45f, eye2)
         }
 
         if (look.boss) {
-            drawLine(LaGold.copy(), bodyPoint(localW * 0.32f, localH * 0.12f), bodyPoint(localW * 0.68f, localH * 0.12f), 5f)
+            drawLine(LaGold, Offset(w * 0.32f, h * 0.12f), Offset(w * 0.68f, h * 0.12f), 5f)
             repeat(phase) { i ->
-                drawCircle(LaGold.copy(), 4f, bodyPoint(localW * (0.40f + i * 0.10f), localH * 0.07f))
+                drawCircle(LaGold, 4f, Offset(w * (0.40f + i * 0.10f), h * 0.07f))
             }
         }
         if (flash > 0f) {
-            drawCircle(Color.White.copy(alpha = 0.55f * flash), localW * 0.30f, pivot)
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            withFrameNanos { now -> clock.tick(now) }
+            drawCircle(Color.White.copy(alpha = 0.55f * flash), w * 0.30f, Offset(cx, cy))
         }
     }
 }
 
+private fun bodyPoint(x: Float, y: Float): Offset = Offset(x, y)

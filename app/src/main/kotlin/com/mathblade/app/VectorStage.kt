@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -93,6 +94,23 @@ private fun monsterStyle(monsterId: String): Triple<Color, Int, Boolean> = when 
     else -> Triple(Color(0xFF6AA0B0), 0, false)
 }
 
+/** Reused mutable paths; no per-frame Path allocations in composition. */
+private class VsPaths {
+    val far = Path()
+    val near = Path()
+    val torso = Path()
+    val torsoRim = Path()
+    val helm = Path()
+    val helmRim = Path()
+    val shield = Path()
+    val arc = Path()
+    val bodyA = Path()
+    val bodyB = Path()
+    val bodyC = Path()
+    val wing = Path()
+    val robe = Path()
+}
+
 /** Atmospheric background with three depth layers and drifting motes. */
 @Composable
 fun VectorAtmosphere(
@@ -101,6 +119,7 @@ fun VectorAtmosphere(
     content: @Composable BoxScope.() -> Unit
 ) {
     val palette = remember(regionId) { paletteFor(regionId) }
+    val paths = remember { VsPaths() }
     val drift by rememberInfiniteTransition(label = "sky-drift").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -128,19 +147,30 @@ fun VectorAtmosphere(
                 val r = size.minDimension * (0.0015f + (i % 3) * 0.0008f)
                 drawCircle(Color.White.copy(alpha = 0.18f + (i % 4) * 0.08f), r, Offset(x, y))
             }
-            val far = Path().apply {
-                moveTo(0f, horizon)
-                quadraticTo(size.width * 0.22f, horizon - size.height * 0.13f, size.width * 0.48f, horizon - size.height * 0.02f)
-                quadraticTo(size.width * 0.72f, horizon - size.height * 0.18f, size.width, horizon - size.height * 0.05f)
-                lineTo(size.width, size.height); lineTo(0f, size.height); close()
-            }
-            drawPath(far, palette.ridge.copy(alpha = 0.75f))
-            val near = Path().apply {
-                moveTo(0f, horizon + size.height * 0.06f)
-                quadraticTo(size.width * 0.35f, horizon + size.height * 0.01f, size.width, horizon + size.height * 0.09f)
-                lineTo(size.width, size.height); lineTo(0f, size.height); close()
-            }
-            drawPath(near, palette.ground)
+            paths.far.reset()
+            paths.far.moveTo(0f, horizon)
+            paths.far.quadraticTo(
+                size.width * 0.22f, horizon - size.height * 0.13f,
+                size.width * 0.48f, horizon - size.height * 0.02f
+            )
+            paths.far.quadraticTo(
+                size.width * 0.72f, horizon - size.height * 0.18f,
+                size.width, horizon - size.height * 0.05f
+            )
+            paths.far.lineTo(size.width, size.height)
+            paths.far.lineTo(0f, size.height)
+            paths.far.close()
+            drawPath(paths.far, palette.ridge.copy(alpha = 0.75f))
+            paths.near.reset()
+            paths.near.moveTo(0f, horizon + size.height * 0.06f)
+            paths.near.quadraticTo(
+                size.width * 0.35f, horizon + size.height * 0.01f,
+                size.width, horizon + size.height * 0.09f
+            )
+            paths.near.lineTo(size.width, size.height)
+            paths.near.lineTo(0f, size.height)
+            paths.near.close()
+            drawPath(paths.near, palette.ground)
             drawLine(
                 color = palette.accent.copy(alpha = 0.25f),
                 start = Offset(0f, horizon + size.height * 0.06f),
@@ -165,7 +195,7 @@ private fun heroPose(animation: CombatAnimationState, p: Float): HeroPose = when
     else -> HeroPose(0f, 0f, 0f, 0f)
 }
 
-/** Layered vector knight. Silhouette changes with armor and sword. */
+/** Layered vector knight with vertical shading, rim light and contact shadows. */
 @Composable
 fun VectorHero(
     armorId: String,
@@ -174,6 +204,7 @@ fun VectorHero(
     modifier: Modifier = Modifier
 ) {
     val swing = remember { Animatable(0f) }
+    val paths = remember { VsPaths() }
     val idle by rememberInfiniteTransition(label = "hero-idle").animateFloat(
         initialValue = 0f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Reverse),
@@ -193,50 +224,122 @@ fun VectorHero(
     val pose = heroPose(animation, swing.value)
     val (cloth, chain, plated) = armorStyle(armorId)
     val (blade, widthMul, lengthMul) = swordShape(swordId)
+    val armorShade = remember(armorId) { laShade(cloth) }
     Canvas(modifier.size(160.dp, 190.dp)) {
         val w = size.width
         val h = size.height
         val bob = idle * 3f
         val cx = pose.lunge
         drawOval(Color.Black.copy(alpha = 0.35f), Offset(w * 0.18f + cx, h * 0.90f), Size(w * 0.62f, h * 0.07f))
-        drawLine(LineInk, Offset(w * 0.42f + cx, h * 0.62f), Offset(w * 0.38f + cx + pose.foot, h * 0.86f), 10f)
-        drawLine(LineInk, Offset(w * 0.58f + cx, h * 0.62f), Offset(w * 0.62f + cx - pose.foot, h * 0.86f), 10f)
-        val torso = Path().apply {
-            moveTo(w * 0.34f + cx, h * (0.32f + pose.lean * 0.01f))
-            lineTo(w * 0.66f + cx, h * (0.30f + pose.lean * 0.01f))
-            lineTo(w * 0.68f + cx, h * 0.62f)
-            lineTo(w * 0.32f + cx, h * 0.62f)
-            close()
-        }
-        drawPath(torso, cloth)
-        drawPath(torso, LineInk, style = Stroke(width = 3f))
-        if (chain) drawPath(torso, Color.White.copy(alpha = 0.16f), style = Stroke(width = 1.5f))
+
+        val hipL = Offset(w * 0.42f + cx, h * 0.62f)
+        val hipR = Offset(w * 0.58f + cx, h * 0.62f)
+        laContact(hipL, w * 0.06f)
+        laContact(hipR, w * 0.06f)
+        laSegmentedLimb(
+            hipL, Offset(w * 0.40f + cx, h * 0.74f), Offset(w * 0.38f + cx + pose.foot, h * 0.86f),
+            armorShade, 10f
+        )
+        laSegmentedLimb(
+            hipR, Offset(w * 0.60f + cx, h * 0.74f), Offset(w * 0.62f + cx - pose.foot, h * 0.86f),
+            armorShade, 10f
+        )
+
+        paths.torso.reset()
+        paths.torso.moveTo(w * 0.34f + cx, h * (0.32f + pose.lean * 0.01f))
+        paths.torso.lineTo(w * 0.66f + cx, h * (0.30f + pose.lean * 0.01f))
+        paths.torso.lineTo(w * 0.68f + cx, h * 0.62f)
+        paths.torso.lineTo(w * 0.32f + cx, h * 0.62f)
+        paths.torso.close()
+        drawPath(
+            paths.torso,
+            Brush.linearGradient(
+                listOf(armorShade.lightColor, cloth, armorShade.shadowColor),
+                start = Offset(w * 0.34f + cx, h * 0.30f), end = Offset(w * 0.68f + cx, h * 0.62f)
+            )
+        )
+        drawPath(paths.torso, LineInk, style = Stroke(width = 3f))
+        if (chain) drawPath(paths.torso, Color.White.copy(alpha = 0.16f), style = Stroke(width = 1.5f))
+        paths.torsoRim.reset()
+        paths.torsoRim.moveTo(w * 0.34f + cx, h * (0.32f + pose.lean * 0.01f))
+        paths.torsoRim.lineTo(w * 0.32f + cx, h * 0.62f)
+        drawPath(paths.torsoRim, armorShade.rimColor, style = Stroke(armorShade.rimWidth))
         if (plated) {
-            drawRoundRect(Color(0xFFD8DEE8), Offset(w * 0.36f + cx, h * 0.34f), Size(w * 0.28f, h * 0.14f), androidx.compose.ui.geometry.CornerRadius(8f, 8f))
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    listOf(armorShade.lightColor, Color(0xFFD8DEE8), armorShade.shadowColor),
+                    start = Offset(w * 0.36f + cx, h * 0.34f), end = Offset(w * 0.64f + cx, h * 0.48f)
+                ),
+                topLeft = Offset(w * 0.36f + cx, h * 0.34f),
+                size = Size(w * 0.28f, h * 0.14f),
+                cornerRadius = CornerRadius(8f, 8f)
+            )
         }
-        drawLine(cloth, Offset(w * 0.30f + cx, h * 0.38f), Offset(w * 0.14f + cx, h * 0.56f), 11f)
-        drawLine(cloth, Offset(w * 0.70f + cx, h * 0.38f), Offset(w * 0.82f + cx, h * 0.48f + pose.lean * 0.02f), 11f)
-        drawCircle(Color(0xFFE8C6A0), w * 0.14f, Offset(w * 0.50f + cx, h * (0.24f + pose.lean * 0.01f) - bob))
-        val helm = Path().apply {
-            moveTo(w * 0.34f + cx, h * 0.20f - bob)
-            quadraticTo(w * 0.50f + cx, h * 0.02f - bob, w * 0.66f + cx, h * 0.20f - bob)
-            lineTo(w * 0.62f + cx, h * 0.14f - bob)
-            lineTo(w * 0.38f + cx, h * 0.14f - bob)
-            close()
-        }
-        drawPath(helm, if (plated) Color(0xFFC6D0DC) else cloth)
-        drawPath(helm, LineInk, style = Stroke(2.5f))
+
+        val shoulderL = Offset(w * 0.30f + cx, h * 0.38f)
+        laContact(shoulderL, w * 0.05f)
+        laSegmentedLimb(
+            shoulderL, Offset(w * 0.22f + cx, h * 0.47f), Offset(w * 0.14f + cx, h * 0.56f),
+            armorShade, 11f
+        )
+        val shoulderR = Offset(w * 0.70f + cx, h * 0.38f)
+        laContact(shoulderR, w * 0.05f)
+        laSegmentedLimb(
+            shoulderR, Offset(w * 0.76f + cx, h * 0.43f),
+            Offset(w * 0.82f + cx, h * 0.48f + pose.lean * 0.02f), armorShade, 11f
+        )
+
+        val headY = h * (0.24f + pose.lean * 0.01f) - bob
+        drawOval(
+            brush = Brush.radialGradient(
+                listOf(armorShade.lightColor, Color(0xFFE8C6A0), armorShade.shadowColor),
+                center = Offset(w * 0.46f + cx, headY - h * 0.04f), radius = w * 0.18f
+            ),
+            topLeft = Offset(w * 0.36f + cx, headY - w * 0.14f),
+            size = Size(w * 0.28f, w * 0.28f)
+        )
+        paths.helm.reset()
+        paths.helm.moveTo(w * 0.34f + cx, h * 0.20f - bob)
+        paths.helm.quadraticTo(w * 0.50f + cx, h * 0.02f - bob, w * 0.66f + cx, h * 0.20f - bob)
+        paths.helm.lineTo(w * 0.62f + cx, h * 0.14f - bob)
+        paths.helm.lineTo(w * 0.38f + cx, h * 0.14f - bob)
+        paths.helm.close()
+        val helmColor = if (plated) Color(0xFFC6D0DC) else cloth
+        drawPath(
+            paths.helm,
+            Brush.linearGradient(
+                listOf(armorShade.lightColor, helmColor, armorShade.shadowColor),
+                start = Offset(w * 0.34f + cx, h * 0.02f - bob), end = Offset(w * 0.66f + cx, h * 0.20f - bob)
+            )
+        )
+        drawPath(paths.helm, LineInk, style = Stroke(2.5f))
+        paths.helmRim.reset()
+        paths.helmRim.moveTo(w * 0.38f + cx, h * 0.14f - bob)
+        paths.helmRim.lineTo(w * 0.34f + cx, h * 0.20f - bob)
+        paths.helmRim.quadraticTo(w * 0.50f + cx, h * 0.02f - bob, w * 0.66f + cx, h * 0.20f - bob)
+        drawPath(paths.helmRim, armorShade.rimColor, style = Stroke(armorShade.rimWidth))
+        drawCircle(LineInk, 3f, Offset(w * 0.46f + cx, h * 0.23f - bob))
         drawCircle(LineInk, 3f, Offset(w * 0.58f + cx, h * 0.23f - bob))
-        val shield = Path().apply {
-            moveTo(w * 0.12f + cx, h * 0.38f)
-            lineTo(w * 0.30f + cx, h * 0.34f)
-            lineTo(w * 0.30f + cx, h * 0.58f)
-            quadraticTo(w * 0.20f + cx, h * 0.66f, w * 0.12f + cx, h * 0.56f)
-            close()
-        }
-        drawPath(shield, cloth.copy(alpha = 0.92f))
-        drawPath(shield, LineInk, style = Stroke(2.5f))
-        drawLine(StarGold.copy(alpha = 0.65f), Offset(w * 0.15f + cx, h * 0.50f), Offset(w * 0.27f + cx, h * 0.50f), 2f)
+
+        paths.shield.reset()
+        paths.shield.moveTo(w * 0.12f + cx, h * 0.38f)
+        paths.shield.lineTo(w * 0.30f + cx, h * 0.34f)
+        paths.shield.lineTo(w * 0.30f + cx, h * 0.58f)
+        paths.shield.quadraticTo(w * 0.20f + cx, h * 0.66f, w * 0.12f + cx, h * 0.56f)
+        paths.shield.close()
+        drawPath(
+            paths.shield,
+            Brush.linearGradient(
+                listOf(armorShade.lightColor, cloth, armorShade.shadowColor),
+                start = Offset(w * 0.12f + cx, h * 0.34f), end = Offset(w * 0.30f + cx, h * 0.58f)
+            )
+        )
+        drawPath(paths.shield, LineInk, style = Stroke(2.5f))
+        drawLine(
+            StarGold.copy(alpha = 0.65f), Offset(w * 0.15f + cx, h * 0.50f),
+            Offset(w * 0.27f + cx, h * 0.50f), 2f
+        )
+
         val hx = w * 0.82f + cx + pose.lunge * 0.25f
         val hy = h * 0.48f + pose.lean * 0.02f
         val angleRad = Math.toRadians(pose.bladeAngle.toDouble()).toFloat()
@@ -250,84 +353,136 @@ fun VectorHero(
             strokeWidth = 9f * widthMul
         )
         if (animation == CombatAnimationState.HERO_ATTACK && swing.value in 0.22f..0.62f) {
-            val arc = Path().apply {
-                moveTo(hx - dx * 0.4f, hy - dy * 0.4f)
-                quadraticTo(hx + dx * 0.7f - dy * 0.5f, hy + dy * 0.7f + dx * 0.5f, hx + dx * 1.1f, hy + dy * 1.1f)
-            }
-            drawPath(arc, Color.White.copy(alpha = 0.55f), style = Stroke(5f))
+            paths.arc.reset()
+            paths.arc.moveTo(hx - dx * 0.4f, hy - dy * 0.4f)
+            paths.arc.quadraticTo(
+                hx + dx * 0.7f - dy * 0.5f, hy + dy * 0.7f + dx * 0.5f,
+                hx + dx * 1.1f, hy + dy * 1.1f
+            )
+            drawPath(paths.arc, Color.White.copy(alpha = 0.55f), style = Stroke(5f))
         }
     }
 }
 
-private fun DrawScope.drawMonsterBody(shape: Int, tint: Color, w: Float, h: Float) {
+/** Shaded monster body: light blooms from the upper third, dark toward the base. */
+private fun DrawScope.drawMonsterBody(
+    shape: Int,
+    tint: Color,
+    w: Float,
+    h: Float,
+    shade: ShadeSpec,
+    paths: VsPaths
+) {
+    val bodyBrush = Brush.radialGradient(
+        listOf(shade.lightColor, tint, shade.shadowColor),
+        center = Offset(w * 0.50f, h * 0.34f),
+        radius = h * 0.46f
+    )
     when (shape) {
         0 -> {
-            drawOval(tint, Offset(w * 0.16f, h * 0.26f), Size(w * 0.68f, h * 0.62f))
+            drawOval(bodyBrush, Offset(w * 0.16f, h * 0.26f), Size(w * 0.68f, h * 0.62f))
             drawOval(tint.copy(alpha = 0.45f), Offset(w * 0.30f, h * 0.32f), Size(w * 0.24f, h * 0.12f))
+            drawOval(
+                shade.rimColor.copy(alpha = 0.45f),
+                Offset(w * 0.28f, h * 0.30f), Size(w * 0.24f, h * 0.06f)
+            )
         }
         1 -> {
-            val body = Path().apply {
-                moveTo(w * 0.12f, h * 0.66f); lineTo(w * 0.26f, h * 0.38f)
-                lineTo(w * 0.72f, h * 0.36f); lineTo(w * 0.90f, h * 0.58f)
-                lineTo(w * 0.70f, h * 0.80f); lineTo(w * 0.18f, h * 0.80f); close()
-            }
-            drawPath(body, tint)
-            drawCircle(tint, w * 0.11f, Offset(w * 0.24f, h * 0.32f))
-            drawCircle(tint, w * 0.08f, Offset(w * 0.40f, h * 0.26f))
+            paths.bodyA.reset()
+            paths.bodyA.moveTo(w * 0.12f, h * 0.66f)
+            paths.bodyA.lineTo(w * 0.26f, h * 0.38f)
+            paths.bodyA.lineTo(w * 0.72f, h * 0.36f)
+            paths.bodyA.lineTo(w * 0.90f, h * 0.58f)
+            paths.bodyA.lineTo(w * 0.70f, h * 0.80f)
+            paths.bodyA.lineTo(w * 0.18f, h * 0.80f)
+            paths.bodyA.close()
+            drawPath(paths.bodyA, bodyBrush)
+            drawCircle(bodyBrush, w * 0.11f, Offset(w * 0.24f, h * 0.32f))
+            drawCircle(bodyBrush, w * 0.08f, Offset(w * 0.40f, h * 0.26f))
         }
         2 -> {
-            val wingL = Path().apply {
-                moveTo(w * 0.40f, h * 0.42f); lineTo(w * 0.02f, h * 0.18f)
-                lineTo(w * 0.10f, h * 0.56f); close()
-            }
-            val wingR = Path().apply {
-                moveTo(w * 0.60f, h * 0.42f); lineTo(w * 0.98f, h * 0.18f)
-                lineTo(w * 0.90f, h * 0.56f); close()
-            }
-            drawPath(wingL, tint.copy(alpha = 0.85f)); drawPath(wingR, tint.copy(alpha = 0.85f))
-            drawOval(tint, Offset(w * 0.34f, h * 0.30f), Size(w * 0.32f, h * 0.46f))
+            paths.bodyA.reset()
+            paths.bodyA.moveTo(w * 0.40f, h * 0.42f)
+            paths.bodyA.lineTo(w * 0.02f, h * 0.18f)
+            paths.bodyA.lineTo(w * 0.10f, h * 0.56f)
+            paths.bodyA.close()
+            paths.bodyB.reset()
+            paths.bodyB.moveTo(w * 0.60f, h * 0.42f)
+            paths.bodyB.lineTo(w * 0.98f, h * 0.18f)
+            paths.bodyB.lineTo(w * 0.90f, h * 0.56f)
+            paths.bodyB.close()
+            drawPath(paths.bodyA, shade.shadowColor.copy(alpha = 0.85f))
+            drawPath(paths.bodyB, shade.shadowColor.copy(alpha = 0.85f))
+            drawOval(bodyBrush, Offset(w * 0.34f, h * 0.30f), Size(w * 0.32f, h * 0.46f))
         }
         3 -> {
-            drawRoundRect(tint, Offset(w * 0.22f, h * 0.30f), Size(w * 0.56f, h * 0.50f), androidx.compose.ui.geometry.CornerRadius(10f, 10f))
-            drawLine(Color.White.copy(alpha = 0.25f), Offset(w * 0.30f, h * 0.42f), Offset(w * 0.70f, h * 0.42f), 2f)
-            drawLine(Color.White.copy(alpha = 0.25f), Offset(w * 0.30f, h * 0.58f), Offset(w * 0.70f, h * 0.58f), 2f)
+            drawRoundRect(
+                brush = bodyBrush,
+                topLeft = Offset(w * 0.22f, h * 0.30f),
+                size = Size(w * 0.56f, h * 0.50f),
+                cornerRadius = CornerRadius(10f, 10f)
+            )
+            drawLine(Color.White.copy(alpha = 0.28f), Offset(w * 0.30f, h * 0.42f), Offset(w * 0.70f, h * 0.42f), 2f)
+            drawLine(shade.rimColor.copy(alpha = 0.20f), Offset(w * 0.30f, h * 0.58f), Offset(w * 0.70f, h * 0.58f), 2f)
         }
         4 -> {
-            drawArc(tint, -90f, 300f, true, Offset(w * 0.18f, h * 0.22f), Size(w * 0.64f, h * 0.64f))
+            drawArc(
+                brush = bodyBrush, startAngle = -90f, sweepAngle = 300f, useCenter = true,
+                topLeft = Offset(w * 0.18f, h * 0.22f), size = Size(w * 0.64f, h * 0.64f)
+            )
             drawCircle(Color(0xFF2A1A24), w * 0.10f, Offset(w * 0.50f, h * 0.52f))
         }
         5 -> {
-            drawRoundRect(tint, Offset(w * 0.24f, h * 0.24f), Size(w * 0.52f, h * 0.56f), androidx.compose.ui.geometry.CornerRadius(14f, 14f))
-            drawRect(tint.copy(alpha = 0.65f), Offset(w * 0.18f, h * 0.48f), Size(w * 0.64f, h * 0.10f))
+            drawRoundRect(
+                brush = bodyBrush,
+                topLeft = Offset(w * 0.24f, h * 0.24f),
+                size = Size(w * 0.52f, h * 0.56f),
+                cornerRadius = CornerRadius(14f, 14f)
+            )
+            drawRect(
+                brush = Brush.linearGradient(
+                    listOf(shade.lightColor, shade.shadowColor),
+                    start = Offset(w * 0.18f, h * 0.48f), end = Offset(w * 0.82f, h * 0.58f)
+                ),
+                topLeft = Offset(w * 0.18f, h * 0.48f), size = Size(w * 0.64f, h * 0.10f)
+            )
             drawLine(Color.White.copy(alpha = 0.30f), Offset(w * 0.36f, h * 0.28f), Offset(w * 0.36f, h * 0.76f), 2f)
         }
         6 -> {
-            val wing = Path().apply {
-                moveTo(w * 0.20f, h * 0.56f); quadraticTo(w * 0.14f, h * 0.12f, w * 0.72f, h * 0.30f)
-                lineTo(w * 0.56f, h * 0.60f); close()
-            }
-            drawPath(wing, tint)
-            drawCircle(tint, w * 0.12f, Offset(w * 0.68f, h * 0.40f))
+            paths.wing.reset()
+            paths.wing.moveTo(w * 0.20f, h * 0.56f)
+            paths.wing.quadraticTo(w * 0.14f, h * 0.12f, w * 0.72f, h * 0.30f)
+            paths.wing.lineTo(w * 0.56f, h * 0.60f)
+            paths.wing.close()
+            drawPath(paths.wing, bodyBrush)
+            drawCircle(bodyBrush, w * 0.12f, Offset(w * 0.68f, h * 0.40f))
         }
         7 -> {
-            val roots = Path().apply {
-                moveTo(w * 0.50f, h * 0.28f); lineTo(w * 0.16f, h * 0.82f)
-                lineTo(w * 0.84f, h * 0.82f); close()
-            }
-            drawPath(roots, tint)
+            paths.bodyA.reset()
+            paths.bodyA.moveTo(w * 0.50f, h * 0.28f)
+            paths.bodyA.lineTo(w * 0.16f, h * 0.82f)
+            paths.bodyA.lineTo(w * 0.84f, h * 0.82f)
+            paths.bodyA.close()
+            drawPath(paths.bodyA, bodyBrush)
             drawOval(tint.copy(alpha = 0.8f), Offset(w * 0.34f, h * 0.22f), Size(w * 0.32f, h * 0.30f))
         }
         8 -> {
-            drawRoundRect(tint, Offset(w * 0.30f, h * 0.20f), Size(w * 0.40f, h * 0.60f), androidx.compose.ui.geometry.CornerRadius(24f, 24f))
+            drawRoundRect(
+                brush = bodyBrush,
+                topLeft = Offset(w * 0.30f, h * 0.20f),
+                size = Size(w * 0.40f, h * 0.60f),
+                cornerRadius = CornerRadius(24f, 24f)
+            )
             drawCircle(Color(0xFFF0E0C0), w * 0.09f, Offset(w * 0.50f, h * 0.34f))
             drawLine(Color.White.copy(alpha = 0.35f), Offset(w * 0.32f, h * 0.56f), Offset(w * 0.68f, h * 0.56f), 2f)
         }
         else -> {
-            val robe = Path().apply {
-                moveTo(w * 0.50f, h * 0.12f); lineTo(w * 0.86f, h * 0.82f)
-                lineTo(w * 0.14f, h * 0.82f); close()
-            }
-            drawPath(robe, tint)
+            paths.robe.reset()
+            paths.robe.moveTo(w * 0.50f, h * 0.12f)
+            paths.robe.lineTo(w * 0.86f, h * 0.82f)
+            paths.robe.lineTo(w * 0.14f, h * 0.82f)
+            paths.robe.close()
+            drawPath(paths.robe, bodyBrush)
             drawCircle(StarGold.copy(alpha = 0.9f), w * 0.05f, Offset(w * 0.50f, h * 0.26f))
             drawLine(StarGold.copy(alpha = 0.5f), Offset(w * 0.30f, h * 0.60f), Offset(w * 0.70f, h * 0.60f), 2f)
         }
@@ -345,6 +500,8 @@ fun VectorCreature(
     modifier: Modifier = Modifier
 ) {
     val (tint, shape, boss) = monsterStyle(monsterId)
+    val paths = remember { VsPaths() }
+    val shade = remember(monsterId) { laShade(tint, rim = Color.White.copy(alpha = 0.42f)) }
     val pulse by rememberInfiniteTransition(label = "monster-idle").animateFloat(
         initialValue = 0f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Reverse),
@@ -363,7 +520,7 @@ fun VectorCreature(
                 radius = w * (0.42f + phase * 0.03f), center = Offset(cx, cy)
             )
         }
-        drawMonsterBody(shape, tint, w, h)
+        drawMonsterBody(shape, tint, w, h, shade, paths)
         drawCircle(Color.White, w * 0.035f, Offset(w * 0.42f, h * 0.50f))
         drawCircle(Color.White, w * 0.035f, Offset(w * 0.58f, h * 0.50f))
         drawCircle(LineInk, w * 0.016f, Offset(w * 0.42f, h * 0.50f))
@@ -405,7 +562,8 @@ fun VectorBattleStage(
             monsterId = monsterId, operation = operation, hurt = showHit, phase = phase,
             dying = animation == CombatAnimationState.ENEMY_DYING,
             modifier = Modifier.align(Alignment.BottomEnd).offset(x = (-6f).dp, y = (bob * 0.4f - 8f).dp)
-                .graphicsLayer { alpha = if (animation == CombatAnimationState.ENEMY_DYING) 0.35f else 1f }
+                // LivingCreature owns the death fade; keep the outer layer at 1f.
+                .graphicsLayer { alpha = 1f }
         )
     }
 }

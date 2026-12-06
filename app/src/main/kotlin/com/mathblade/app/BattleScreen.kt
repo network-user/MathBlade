@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -382,6 +383,7 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
             .background(Ink)
             .imePadding()
             .navigationBarsPadding()
+            .statusBarsPadding()
             .cameraShake(shake)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -455,9 +457,9 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
                         .fillMaxSize()
                         .graphicsLayer {
                             val v = spawnAnim.value
-                            alpha = 0.25f + 0.75f * v
-                            scaleX = 0.85f + 0.15f * v
-                            scaleY = 0.85f + 0.15f * v
+                            alpha = 0.6f + 0.4f * v
+                            scaleX = 0.92f + 0.08f * v
+                            scaleY = 0.92f + 0.08f * v
                         }
                 ) {
                     VectorBattleStage(
@@ -475,9 +477,14 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
                 ParticleLayer(
                     system = particles,
                     burstTrigger = burstTick.intValue,
-                    burstCenter = Offset(0.5f, 0.45f),
+                    burstCenter = Offset(0.74f, 0.62f),
                     burstCount = particleBurstCount(settings.effectsQuality),
                     palette = palette,
+                    modifier = Modifier.matchParentSize()
+                )
+                ImpactFlash(
+                    trigger = snap.feedbackEpoch,
+                    color = Color(0xFFFFD66B),
                     modifier = Modifier.matchParentSize()
                 )
                 for (index in floating.indices) {
@@ -485,12 +492,24 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
                     Box(
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .offset(x = 18.dp * ((index % 3) - 1))
+                            .offset(
+                                x = 120.dp + 18.dp * ((index % 3) - 1),
+                                y = (-40).dp + 26.dp * (index / 3)
+                            )
                     ) {
-                        FloatingDamageText(item = item) { floating.remove(item) }
+                        FloatingDamageText(
+                            item = item,
+                            onDone = { floating.remove(item) },
+                            modifier = Modifier
+                        )
                     }
                 }
                 BigHitStamp(trigger = bigHitTrigger.intValue, damage = bigHitDamage)
+                HitStopOverlay(
+                    trigger = snap.feedbackEpoch,
+                    durationMs = snap.hitStopMs,
+                    modifier = Modifier.matchParentSize()
+                )
                 PhaseLifeBanner(phaseBanner = snap.phaseBannerPhase)
             }
 
@@ -599,8 +618,10 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(stringResource(R.string.strike_launch)) }
                 } else {
+                    val trace = remember(problem) { traceFor(problem) }
+                    val problemText = remember(problem) { formatProblem(context, problem) }
                     Text(
-                        text = formatProblem(context, problem),
+                        text = problemText,
                         color = Paper,
                         fontSize = 32.sp,
                         fontWeight = FontWeight.Bold
@@ -618,11 +639,23 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
                         )
                         StrikeModeBadge(snap.answerMode)
                     }
-                    MathVisualCard(
-                        trace = traceFor(problem),
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        showHint = snap.feedback == null
-                    )
+                    if (snap.feedback == null) {
+                        CompactMathHint(trace = trace, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
+                        AnswerPanel(
+                            mode = snap.answerMode,
+                            problem = problem,
+                            options = snap.answerOptions,
+                            steps = trace.steps,
+                            targetStepIndex = snap.targetStepIndex,
+                            enabled = true,
+                            onSubmitText = { a, q, r -> vm.submitBattleAnswer(a, q, r) },
+                            onSubmitValue = { value -> vm.submitAlternativeAnswer(value) }
+                        )
+                        TextButton(onClick = { vm.cancelStrike() }) {
+                            Text(stringResource(R.string.strike_change), color = Gold)
+                        }
+                    }
                     when (val fb = snap.feedback) {
                         is BattleFeedback.Correct -> {
                             Spacer(modifier = Modifier.height(6.dp))
@@ -645,22 +678,13 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
                         }
                         null -> Unit
                     }
-                    if (snap.feedback == null) {
-                        TextButton(onClick = { vm.cancelStrike() }) {
-                            Text(stringResource(R.string.strike_change), color = Gold)
-                        }
+                    if (snap.feedback != null) {
+                        MathVisualCard(
+                            trace = trace,
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            showHint = false
+                        )
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    AnswerPanel(
-                        mode = snap.answerMode,
-                        problem = problem,
-                        options = snap.answerOptions,
-                        steps = traceFor(problem).steps,
-                        targetStepIndex = snap.targetStepIndex,
-                        enabled = snap.feedback == null,
-                        onSubmitText = { a, q, r -> vm.submitBattleAnswer(a, q, r) },
-                        onSubmitValue = { value -> vm.submitAlternativeAnswer(value) }
-                    )
                     if (Equipment.amuletRevealsLastDigit(save.amuletId)) {
                         Spacer(modifier = Modifier.height(8.dp))
                         if (snap.hintDigit != null) {

@@ -8,11 +8,15 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -20,6 +24,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import com.mathblade.core.ArenaCardKind
 import com.mathblade.core.ArenaCatalog
+import com.mathblade.core.ArenaEventKind
 import com.mathblade.core.ArenaLane
 import com.mathblade.core.ArenaSide
 import com.mathblade.core.ArenaSnapshot
@@ -40,6 +45,50 @@ private val VisDestroyed = Color(0xFF333028)
 
 private const val MAX_UNITS_PER_LANE = 24
 private const val MAX_TOWERS = 12
+private const val MAX_VISUAL_EVENTS = 12
+private const val EVENT_VISUAL_MS = 600L
+
+/** Marker drawn above each card so all twelve ids read at a glance. */
+private enum class UnitMark { SPEAR, BOW, STAFF, SHIELD, CROSS }
+
+private fun markFor(cardId: String): UnitMark = when (cardId) {
+    "sprinter", "recruit", "squire" -> UnitMark.SPEAR
+    "marksman", "bomber" -> UnitMark.BOW
+    "priest", "archmage" -> UnitMark.STAFF
+    "barricade", "shield" -> UnitMark.SHIELD
+    "fireball", "frost", "repair" -> UnitMark.CROSS
+    else -> when (ArenaCatalog.cardById(cardId)?.kind) {
+        ArenaCardKind.BUILDING -> UnitMark.SHIELD
+        ArenaCardKind.SPELL -> UnitMark.CROSS
+        else -> UnitMark.SPEAR
+    }
+}
+
+/** Readable glyph color per card id; independent of the side color. */
+private fun cardGlyphColor(cardId: String): Color = when (cardId) {
+    "sprinter" -> Color(0xFF9BE36C)
+    "recruit" -> Color(0xFFE7D06A)
+    "marksman" -> Color(0xFF67C9D8)
+    "squire" -> Color(0xFFE39B4F)
+    "priest" -> Color(0xFFF2E7C4)
+    "bomber" -> Color(0xFFE46B4B)
+    "archmage" -> Color(0xFFB78BE8)
+    "barricade" -> Color(0xFFA8A08B)
+    "fireball" -> Color(0xFFFF8A4C)
+    "frost" -> Color(0xFF8FD9F2)
+    "shield" -> Color(0xFF9FC8F2)
+    "repair" -> Color(0xFF8FD9A0)
+    else -> VisRune
+}
+
+private data class EventVisual(
+    val key: String,
+    val kind: ArenaEventKind,
+    val side: ArenaSide?,
+    val lane: ArenaLane?,
+    val cardId: String?,
+    val bornMs: Long
+)
 
 private enum class UnitShape { KNIGHT, ARCHER, MAGE, BEAST }
 
@@ -77,6 +126,36 @@ fun VectorArenaField(snapshot: ArenaSnapshot, modifier: Modifier = Modifier) {
         label = "pulse"
     )
 
+    // Remembered effect list keyed by identity (kind + index + elapsedMs),
+    // bounded to the most recent twelve events. State is held in a
+    // SnapshotStateList so mutations in LaunchedEffect trigger recomposition.
+    val eventVisuals = remember { mutableStateListOf<EventVisual>() }
+    val seenKeys = remember { mutableSetOf<String>() }
+    LaunchedEffect(snapshot.elapsedMs) {
+        snapshot.events.forEachIndexed { index, event ->
+            val key = "${event.kind.name}#$index@${snapshot.elapsedMs}"
+            if (event.kind != ArenaEventKind.MATCH_END && key !in seenKeys) {
+                seenKeys.add(key)
+                eventVisuals += EventVisual(
+                    key = key,
+                    kind = event.kind,
+                    side = event.side,
+                    lane = event.lane,
+                    cardId = event.cardId,
+                    bornMs = snapshot.elapsedMs
+                )
+                while (eventVisuals.size > MAX_VISUAL_EVENTS) {
+                    val dropped = eventVisuals.removeAt(0)
+                    seenKeys.remove(dropped.key)
+                }
+            }
+        }
+        eventVisuals.removeAll {
+            val expired = snapshot.elapsedMs - it.bornMs > EVENT_VISUAL_MS
+            if (expired) seenKeys.remove(it.key)
+            expired
+        }
+    }
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -86,6 +165,7 @@ fun VectorArenaField(snapshot: ArenaSnapshot, modifier: Modifier = Modifier) {
         drawBackground(w, h, laneH)
         snapshot.selectedLane?.let { drawLaneHighlight(it, w, laneH) }
         if (snapshot.result != null) drawResultPulse(w, h, pulse)
+        drawDistanceFog(w, h, laneH)
 
         for (tower in snapshot.towers.take(MAX_TOWERS)) {
             val cy = when (tower.lane) {
@@ -99,17 +179,26 @@ fun VectorArenaField(snapshot: ArenaSnapshot, modifier: Modifier = Modifier) {
                 tower.side == ArenaSide.BOT && !tower.isKing -> w * 0.78f
                 else -> w * 0.94f
             }
-            drawCastle(x, cy, tower.side, tower.hp, tower.maxHp, tower.shieldHp, tower.destroyed)
+            drawCastle(
+                x, cy, tower.side, tower.hp, tower.maxHp, tower.shieldHp,
+                tower.destroyed, isKing = tower.isKing
+            )
         }
 
         val byLane = snapshot.units.groupBy { it.lane }
         for (lane in listOf(ArenaLane.TOP, ArenaLane.BOTTOM)) {
             val laneUnits = byLane[lane].orEmpty().take(MAX_UNITS_PER_LANE)
-            for (unit in laneUnits) {
-                val cy = (if (lane == ArenaLane.TOP) laneH / 2f else laneH + laneH / 2f) + bobOffset
+            for ((index, unit) in laneUnits.withIndex()) {
+                // Staggered bob: neighbours never sway in lockstep.
+                val stagger = (bob - 0.5f) * 3.dp.toPx() * ((index % 4) - 1.5f) / 1.5f
+                val cy = (if (lane == ArenaLane.TOP) laneH / 2f else laneH + laneH / 2f) + bobOffset + stagger
                 val cx = w * (0.04f + 0.92f * unit.p.toFloat().coerceIn(0f, 1f))
                 drawUnit(cx, cy, unit.cardId, unit.side, unit.hp, unit.maxHp, unit.slow, unit.charged)
             }
+        }
+
+        for (visual in eventVisuals) {
+            drawEventVisual(visual, snapshot.elapsedMs, w, h, laneH)
         }
     }
 }
@@ -117,18 +206,29 @@ fun VectorArenaField(snapshot: ArenaSnapshot, modifier: Modifier = Modifier) {
 private fun DrawScope.drawBackground(w: Float, h: Float, laneH: Float) {
     drawRect(color = VisInk, size = Size(w, h))
 
-    // Two lanes of dark stone/parchment with a central divider.
+    // Two lanes of dark stone/parchment with a central divider. Player side
+    // is warmer (gold/blue), bot side crimson, so the conflict reads at once.
     drawRoundRect(
-        color = VisStone,
+        color = Color(0xFF232318),
         topLeft = Offset(0f, 0f),
         size = Size(w, laneH - 3.dp.toPx()),
         cornerRadius = CornerRadius(10.dp.toPx())
     )
     drawRoundRect(
-        color = VisStone,
+        color = Color(0xFF2A1818),
         topLeft = Offset(0f, laneH + 3.dp.toPx()),
         size = Size(w, laneH - 3.dp.toPx()),
         cornerRadius = CornerRadius(10.dp.toPx())
+    )
+    drawRect(
+        color = VisPlayerBlue.copy(alpha = 0.05f),
+        topLeft = Offset(0f, 0f),
+        size = Size(w * 0.5f, laneH - 3.dp.toPx())
+    )
+    drawRect(
+        color = VisBot.copy(alpha = 0.06f),
+        topLeft = Offset(w * 0.5f, laneH + 3.dp.toPx()),
+        size = Size(w * 0.5f, laneH - 3.dp.toPx())
     )
     drawLine(
         color = VisGold.copy(alpha = 0.35f),
@@ -163,6 +263,83 @@ private fun DrawScope.drawBackground(w: Float, h: Float, laneH: Float) {
     // Glowing rune circles at the lane centres.
     drawRuneCircle(w * 0.5f, laneH / 2f, minOf(laneH, w) * 0.22f)
     drawRuneCircle(w * 0.5f, laneH + laneH / 2f, minOf(laneH, w) * 0.22f)
+}
+
+/** Soft gradient along the top edge: distant haze without hiding the field. */
+private fun DrawScope.drawDistanceFog(w: Float, h: Float, laneH: Float) {
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                VisRune.copy(alpha = 0.16f),
+                VisRune.copy(alpha = 0.04f),
+                Color.Transparent
+            ),
+            startY = 0f,
+            endY = laneH * 0.7f
+        ),
+        size = Size(w, laneH * 0.7f)
+    )
+}
+
+/** Short-lived marker for one arena event; fades out over [EVENT_VISUAL_MS]. */
+private fun DrawScope.drawEventVisual(
+    visual: EventVisual,
+    elapsedMs: Long,
+    w: Float,
+    h: Float,
+    laneH: Float
+) {
+    val age = (elapsedMs - visual.bornMs).coerceAtLeast(0L)
+    val life = (1f - age.toFloat() / EVENT_VISUAL_MS).coerceIn(0f, 1f)
+    if (life <= 0f) return
+    val cy = when (visual.lane) {
+        ArenaLane.TOP -> laneH / 2f
+        ArenaLane.BOTTOM -> laneH + laneH / 2f
+        null -> h / 2f
+    }
+    val cx = when (visual.kind) {
+        ArenaEventKind.TOWER_DESTROYED -> {
+            if (visual.side == ArenaSide.PLAYER) w * 0.2f else w * 0.8f
+        }
+        else -> w * 0.5f
+    }
+    val tint = when (visual.kind) {
+        ArenaEventKind.UNIT_SPAWNED -> VisPlayerBlue
+        ArenaEventKind.UNIT_DIED -> VisBot
+        ArenaEventKind.TOWER_DESTROYED -> Color(0xFFFF7A4C)
+        ArenaEventKind.SPELL_CAST -> cardGlyphColor(visual.cardId.orEmpty())
+        ArenaEventKind.MATCH_END -> VisGold
+    }
+    val radius = (12f + (1f - life) * 34f).dp.toPx()
+    drawCircle(
+        color = tint.copy(alpha = 0.55f * life),
+        radius = radius,
+        center = Offset(cx, cy),
+        style = Stroke(width = 2.dp.toPx())
+    )
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(tint.copy(alpha = 0.30f * life), Color.Transparent),
+            center = Offset(cx, cy),
+            radius = radius
+        ),
+        radius = radius,
+        center = Offset(cx, cy)
+    )
+    if (visual.kind == ArenaEventKind.TOWER_DESTROYED) {
+        drawLine(
+            color = tint.copy(alpha = life),
+            start = Offset(cx - radius, cy - radius),
+            end = Offset(cx + radius, cy + radius),
+            strokeWidth = 3.dp.toPx()
+        )
+        drawLine(
+            color = tint.copy(alpha = life),
+            start = Offset(cx + radius, cy - radius),
+            end = Offset(cx - radius, cy + radius),
+            strokeWidth = 3.dp.toPx()
+        )
+    }
 }
 
 private fun DrawScope.drawRuneCircle(cx: Float, cy: Float, radius: Float) {
@@ -233,7 +410,8 @@ private fun DrawScope.drawCastle(
     hp: Int,
     maxHp: Int,
     shieldHp: Int,
-    destroyed: Boolean
+    destroyed: Boolean,
+    isKing: Boolean = false
 ) {
     val tw = 34.dp.toPx()
     val th = 56.dp.toPx()
@@ -246,7 +424,15 @@ private fun DrawScope.drawCastle(
     } else {
         VisBot
     }
-    val banner = if (side == ArenaSide.PLAYER) VisPlayerBlue else VisGold
+    // Banners follow the side: gold/blue for player, crimson for bot.
+    val banner = if (side == ArenaSide.PLAYER) VisPlayerBlue else VisBot
+
+    // Ground shadow anchors the tower to the lane.
+    drawOval(
+        color = Color.Black.copy(alpha = 0.45f),
+        topLeft = Offset(left - 4.dp.toPx(), cy + th / 2f - 2.dp.toPx()),
+        size = Size(tw + 8.dp.toPx(), 10.dp.toPx())
+    )
 
     // Body + outline.
     drawRoundRect(
@@ -298,6 +484,28 @@ private fun DrawScope.drawCastle(
     }
     drawPath(path = flag, color = banner)
 
+    // Visible crown marks the King tower on both sides.
+    if (isKing) {
+        val crownBase = top - 10.dp.toPx()
+        val crownW = 20.dp.toPx()
+        val crown = Path().apply {
+            moveTo(cx - crownW / 2f, crownBase)
+            lineTo(cx - crownW / 2f, crownBase - 7.dp.toPx())
+            lineTo(cx - crownW / 4f, crownBase - 3.dp.toPx())
+            lineTo(cx, crownBase - 10.dp.toPx())
+            lineTo(cx + crownW / 4f, crownBase - 3.dp.toPx())
+            lineTo(cx + crownW / 2f, crownBase - 7.dp.toPx())
+            lineTo(cx + crownW / 2f, crownBase)
+            close()
+        }
+        drawPath(crown, color = if (side == ArenaSide.PLAYER) VisGold else Color(0xFFFFC866))
+        drawCircle(
+            color = if (side == ArenaSide.PLAYER) VisPlayerBlue else VisBot,
+            radius = 2.dp.toPx(),
+            center = Offset(cx, crownBase - 4.dp.toPx())
+        )
+    }
+
     // HP bar.
     val barTop = cy + th / 2f + 4.dp.toPx()
     drawRoundRect(
@@ -337,7 +545,7 @@ private fun DrawScope.drawUnit(
 ) {
     val r = 11.dp.toPx()
     val body = if (side == ArenaSide.PLAYER) VisPlayer else VisBot
-    val trim = if (side == ArenaSide.PLAYER) VisPlayerBlue else VisGold
+    val trim = if (side == ArenaSide.PLAYER) VisPlayerBlue else Color(0xFFD96060)
 
     // Ground shadow.
     drawOval(
@@ -370,6 +578,9 @@ private fun DrawScope.drawUnit(
         UnitShape.BEAST -> drawBeast(cx, cy, r, body, trim)
     }
 
+    // Card-id glyph above the unit: shape + color unique to all twelve cards.
+    drawCardMark(cx, cy - r - 12.dp.toPx(), cardId)
+
     // HP pips: five segments reflecting remaining fraction.
     val frac = (hp.toFloat() / maxHp.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
     val pipCount = 5
@@ -382,6 +593,68 @@ private fun DrawScope.drawUnit(
             topLeft = Offset(cx - r + i * pipW + 0.5f, pipY),
             size = Size(pipW - 1f, 3.dp.toPx())
         )
+    }
+}
+
+private fun DrawScope.drawCardMark(cx: Float, cy: Float, cardId: String) {
+    val tint = cardGlyphColor(cardId)
+    val s = 4.dp.toPx()
+    when (markFor(cardId)) {
+        UnitMark.SPEAR -> {
+            drawLine(
+                color = tint,
+                start = Offset(cx, cy + s),
+                end = Offset(cx, cy - s),
+                strokeWidth = 2.dp.toPx()
+            )
+            drawCircle(tint, radius = 1.8.dp.toPx(), center = Offset(cx, cy - s))
+        }
+        UnitMark.BOW -> {
+            val bow = Path().apply {
+                moveTo(cx - s, cy - s)
+                quadraticTo(cx - s * 1.8f, cy, cx - s, cy + s)
+            }
+            drawPath(bow, tint, style = Stroke(width = 1.5.dp.toPx()))
+            drawLine(
+                tint,
+                start = Offset(cx - s, cy - s),
+                end = Offset(cx - s, cy + s),
+                strokeWidth = 1.dp.toPx()
+            )
+        }
+        UnitMark.STAFF -> {
+            drawLine(
+                tint,
+                start = Offset(cx, cy + s),
+                end = Offset(cx, cy - s),
+                strokeWidth = 1.5.dp.toPx()
+            )
+            drawCircle(tint, radius = 2.4.dp.toPx(), center = Offset(cx, cy - s))
+        }
+        UnitMark.SHIELD -> {
+            val shield = Path().apply {
+                moveTo(cx - s, cy - s)
+                lineTo(cx + s, cy - s)
+                lineTo(cx + s, cy + s * 0.4f)
+                quadraticTo(cx, cy + s * 1.6f, cx - s, cy + s * 0.4f)
+                close()
+            }
+            drawPath(shield, tint)
+        }
+        UnitMark.CROSS -> {
+            drawLine(
+                tint,
+                start = Offset(cx - s, cy - s),
+                end = Offset(cx + s, cy + s),
+                strokeWidth = 2.dp.toPx()
+            )
+            drawLine(
+                tint,
+                start = Offset(cx + s, cy - s),
+                end = Offset(cx - s, cy + s),
+                strokeWidth = 2.dp.toPx()
+            )
+        }
     }
 }
 

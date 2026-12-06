@@ -1,6 +1,7 @@
 package com.mathblade.app
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -17,11 +18,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import kotlin.random.Random
 
 /**
@@ -41,16 +45,37 @@ class CameraShakeController {
     val offsetX = mutableFloatStateOf(0f)
     val offsetY = mutableFloatStateOf(0f)
 
-    /** A stronger request wins; repeated triggers extend the shake. */
-    fun shake(strengthDp: Float) {
-        if (strengthDp > magnitudeDp.floatValue) {
-            magnitudeDp.floatValue = strengthDp
-        }
+    /** Trauma accumulator (0..1) exposed for the UI to observe. */
+    val trauma = mutableFloatStateOf(0f)
+
+    /**
+     * Adds an impulse to the trauma accumulator, capped at 1f. Unlike the
+     * old "stronger wins" contract, overlapping hits extend the shake:
+     * trauma decays over roughly a second, and shake strength scales with
+     * trauma squared so small hits stay subtle.
+     */
+    fun shake(impulse: Float) {
+        if (impulse <= 0f) return
+        trauma.floatValue = (trauma.floatValue + impulse).coerceIn(0f, 1f)
+        magnitudeDp.floatValue = maxOf(magnitudeDp.floatValue, 18f * trauma.floatValue * trauma.floatValue)
     }
 
+    /** Backwards-compatible alias for the previous named argument style. */
+    fun shake(strengthDp: Float, durationMs: Long = 0L) = shake(impulse = strengthDp)
+
     fun tick(dtSeconds: Float, enabled: Boolean) {
+        if (!enabled) {
+            trauma.floatValue = 0f
+            magnitudeDp.floatValue = 0f
+            offsetX.floatValue = 0f
+            offsetY.floatValue = 0f
+            return
+        }
+        if (trauma.floatValue > 0f) {
+            trauma.floatValue = (trauma.floatValue - dtSeconds * 1.2f).coerceAtLeast(0f)
+        }
         val m = magnitudeDp.floatValue
-        if (enabled && m > 0.05f) {
+        if (m > 0.05f) {
             offsetX.floatValue = (Random.nextFloat() - 0.5f) * 2f * m
             offsetY.floatValue = (Random.nextFloat() - 0.5f) * 2f * m
             val decayed = m * (1f - dtSeconds * 6f)
@@ -115,6 +140,101 @@ fun FlashOverlay(
     )
 }
 
+/**
+ * Localized radial contact flash drawn where a hit landed. The ring grows
+ * and fades from the impact point; [trigger] re-arms the animation, and a
+ * non-positive trigger keeps it invisible. Default modifier fills the parent
+ * so callers can simply drop it into their stage Box.
+ */
+@Composable
+fun ImpactFlash(
+    trigger: Int,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(trigger) {
+        if (trigger > 0) {
+            progress.snapTo(0f)
+            progress.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
+        }
+    }
+    Canvas(modifier = modifier) {
+        val p = progress.value
+        if (p <= 0f || p >= 1f) return@Canvas
+        val center = Offset(size.width * 0.5f, size.height * 0.45f)
+        val base = minOf(size.width, size.height)
+        val radius = base * (0.04f + 0.16f * p)
+        val fade = (1f - p) * (1f - p)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    color.copy(alpha = 0.85f * fade),
+                    color.copy(alpha = 0.25f * fade),
+                    Color.Transparent
+                ),
+                center = center,
+                radius = radius
+            ),
+            radius = radius,
+            center = center
+        )
+        drawCircle(
+            color = color.copy(alpha = 0.5f * fade),
+            radius = radius,
+            center = center,
+            style = Stroke(width = 2.dp.toPx())
+        )
+    }
+}
+
+/**
+ * Super-brief freeze frame: a semi-transparent vignette darkens the edges
+ * and the scene scales down slightly, then snaps back. [trigger] re-arms the
+ * effect; [durationMs] controls how long the hold lasts.
+ */
+@Composable
+fun HitStopOverlay(
+    trigger: Int,
+    durationMs: Long,
+    modifier: Modifier = Modifier
+) {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(trigger) {
+        if (trigger > 0 && durationMs > 0L) {
+            progress.snapTo(0f)
+            progress.animateTo(1f, tween(durationMs.coerceAtLeast(16L).toInt(), easing = LinearOutSlowInEasing))
+        }
+    }
+    val p = progress.value
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val punch = if (p < 0.5f) p / 0.5f else (1f - p) / 0.5f
+                val scale = 1f - 0.02f * punch
+                scaleX = scale
+                scaleY = scale
+                alpha = 1f
+            }
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            if (p <= 0f || p >= 1f) return@Canvas
+            val punch = if (p < 0.5f) p / 0.5f else (1f - p) / 0.5f
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color.Black.copy(alpha = 0.35f * punch)
+                    ),
+                    center = Offset(size.width * 0.5f, size.height * 0.45f),
+                    radius = maxOf(size.width, size.height) * 0.75f
+                )
+            )
+        }
+    }
+}
+
 // ---- particles ----
 
 /** One particle in normalized (0..1) coordinates; a pooled, mutable object. */
@@ -160,13 +280,7 @@ class ParticleSystem(poolSize: Int) {
     }
 
     fun tick(dtSeconds: Float) {
-        var hadAlive = false
-        for (p in pool) {
-            if (p.alive) {
-                hadAlive = true
-                break
-            }
-        }
+        var aliveAfter = 0
         for (p in pool) {
             if (!p.alive) continue
             p.life -= dtSeconds
@@ -174,11 +288,14 @@ class ParticleSystem(poolSize: Int) {
                 p.alive = false
                 continue
             }
+            aliveAfter++
             p.x += p.vx * dtSeconds
             p.y += p.vy * dtSeconds
             p.vy += dtSeconds * 0.6f
         }
-        if (hadAlive) version.intValue++
+        // Only bump when something survived: a frame that kills the last
+        // particle leaves an empty pool and must not trigger another draw.
+        if (aliveAfter > 0) version.intValue++
     }
 
     fun forEachAlive(block: (Particle) -> Unit) {
@@ -259,10 +376,17 @@ object FloatingDamagePool {
     const val MAX_ITEMS: Int = 6
 }
 
+/**
+ * One floating number: overshoots on entry (0.6 -> 1.2 -> 1.0), tilts
+ * slightly and drifts upward with a per-item horizontal/vertical jitter so
+ * simultaneous numbers do not overlap perfectly. The trailing [modifier]
+ * is optional: existing two-argument calls still compile.
+ */
 @Composable
 fun FloatingDamageText(
     item: FloatingDamageItem,
-    onDone: () -> Unit
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val progress = remember(item.id) { Animatable(0f) }
     LaunchedEffect(item.id) {
@@ -270,10 +394,23 @@ fun FloatingDamageText(
         onDone()
     }
     val p = progress.value
+    // Squash & stretch: 0.6 -> 1.2 -> 1.0 with a small settle at the end.
+    val scale = when {
+        p < 0.18f -> 0.6f + (p / 0.18f) * 0.6f
+        p < 0.34f -> 1.2f - ((p - 0.18f) / 0.16f) * 0.2f
+        else -> 1f + (kotlin.math.sin((p - 0.34f) * 12f) * 0.02f * (1f - p))
+    }
+    val tilt = ((item.id % 5) - 2) * 1.6f
+    val jitterX = (((item.id * 7) % 11) - 5) * 1.4f
+    val jitterY = (abs(item.id) % 4) * 2.5f
     Box(
-        modifier = Modifier.graphicsLayer {
+        modifier = modifier.graphicsLayer {
             alpha = if (p < 0.75f) 1f else (1f - (p - 0.75f) / 0.25f).coerceIn(0f, 1f)
-            translationY = -(70.dp.toPx()) * p
+            translationX = jitterX
+            translationY = -(70.dp.toPx()) * p - jitterY
+            scaleX = scale
+            scaleY = scale
+            rotationZ = tilt
         }
     ) {
         Text(

@@ -6,6 +6,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -13,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
@@ -25,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -61,6 +69,24 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private const val NAV_DURATION = 300
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.navEnter() =
+    fadeIn(animationSpec = tween(NAV_DURATION)) +
+        slideInHorizontally(animationSpec = tween(NAV_DURATION)) { it / 4 }
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.navExit() =
+    fadeOut(animationSpec = tween(NAV_DURATION)) +
+        slideOutHorizontally(animationSpec = tween(NAV_DURATION)) { -it / 4 }
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.navPopEnter() =
+    fadeIn(animationSpec = tween(NAV_DURATION)) +
+        slideInHorizontally(animationSpec = tween(NAV_DURATION)) { -it / 4 }
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.navPopExit() =
+    fadeOut(animationSpec = tween(NAV_DURATION)) +
+        slideOutHorizontally(animationSpec = tween(NAV_DURATION)) { it / 4 }
+
 @Composable
 private fun MathBladeNav(vm: GameViewModel) {
     val navController = rememberNavController()
@@ -70,27 +96,90 @@ private fun MathBladeNav(vm: GameViewModel) {
 
     Box(modifier = Modifier.fillMaxSize()) {
         NavHost(navController = navController, startDestination = "camp") {
-            composable("camp") { CampScreen(vm, navController) }
+            composable("camp",
+                enterTransition = { navEnter() },
+                exitTransition = { navExit() },
+                popEnterTransition = { navPopEnter() },
+                popExitTransition = { navPopExit() }
+            ) { CampScreen(vm, navController) }
             composable(
                 route = "battle/{regionId}",
-                arguments = listOf(navArgument("regionId") { type = NavType.IntType })
+                arguments = listOf(navArgument("regionId") { type = NavType.IntType }),
+                enterTransition = { navEnter() },
+                exitTransition = { navExit() },
+                popEnterTransition = { navPopEnter() },
+                popExitTransition = { navPopExit() }
             ) { entry ->
                 val regionId = entry.arguments?.getInt("regionId") ?: 1
                 BattleScreen(vm, navController, regionId)
             }
-            composable("quests") { QuestLogScreen(vm, navController) }
-            composable("daily") { DailyScreen(vm, navController) }
-            composable("forge") { ForgeScreen(vm, navController) }
-            composable("chest") { ChestScreen(vm, navController) }
-            composable("hall") { HallScreen(vm, navController) }
-            composable("settings") { SettingsScreen(vm, navController) }
-            composable("death") { DeathScreen(vm, navController) }
-            composable("victory") { VictoryScreen(vm, navController) }
-            composable("arena") { ArenaScreen(vm, navController) }
-            composable("arena_deck") { ArenaDeckScreen(vm, navController) }
+            composable("quests",
+                enterTransition = { navEnter() },
+                exitTransition = { navExit() },
+                popEnterTransition = { navPopEnter() },
+                popExitTransition = { navPopExit() }
+            ) { QuestLogScreen(vm, navController) }
+            composable("daily",
+                enterTransition = { navEnter() },
+                exitTransition = { navExit() },
+                popEnterTransition = { navPopEnter() },
+                popExitTransition = { navPopExit() }
+            ) { DailyScreen(vm, navController) }
+            composable("forge",
+                enterTransition = { navEnter() },
+                exitTransition = { navExit() },
+                popEnterTransition = { navPopEnter() },
+                popExitTransition = { navPopExit() }
+            ) { ForgeScreen(vm, navController) }
+            composable("chest",
+                enterTransition = { navEnter() },
+                exitTransition = { navExit() },
+                popEnterTransition = { navPopEnter() },
+                popExitTransition = { navPopExit() }
+            ) { ChestScreen(vm, navController) }
+            composable("hall",
+                enterTransition = { navEnter() },
+                exitTransition = { navExit() },
+                popEnterTransition = { navPopEnter() },
+                popExitTransition = { navPopExit() }
+            ) { HallScreen(vm, navController) }
+            composable("settings",
+                enterTransition = { navEnter() },
+                exitTransition = { navExit() },
+                popEnterTransition = { navPopEnter() },
+                popExitTransition = { navPopExit() }
+            ) { SettingsScreen(vm, navController) }
+            composable("death",
+                enterTransition = { navEnter() },
+                exitTransition = { navExit() },
+                popEnterTransition = { navPopEnter() },
+                popExitTransition = { navPopExit() }
+            ) { DeathScreen(vm, navController) }
+            composable("victory",
+                enterTransition = { navEnter() },
+                exitTransition = { navExit() },
+                popEnterTransition = { navPopEnter() },
+                popExitTransition = { navPopExit() }
+            ) { VictoryScreen(vm, navController) }
+            composable("arena",
+                enterTransition = { navEnter() },
+                exitTransition = { navExit() },
+                popEnterTransition = { navPopEnter() },
+                popExitTransition = { navPopExit() }
+            ) { ArenaScreen(vm, navController) }
+            composable("arena_deck",
+                enterTransition = { navEnter() },
+                exitTransition = { navExit() },
+                popEnterTransition = { navPopEnter() },
+                popExitTransition = { navPopExit() }
+            ) { ArenaDeckScreen(vm, navController) }
             composable(
                 route = "arena_match/{botId}",
-                arguments = listOf(navArgument("botId") { type = NavType.StringType })
+                arguments = listOf(navArgument("botId") { type = NavType.StringType }),
+                enterTransition = { navEnter() },
+                exitTransition = { navExit() },
+                popEnterTransition = { navPopEnter() },
+                popExitTransition = { navPopExit() }
             ) { entry ->
                 val botId = entry.arguments?.getString("botId") ?: "bot_recruit"
                 ArenaMatchScreen(vm, navController, botId)
@@ -129,8 +218,9 @@ private fun MathBladeNav(vm: GameViewModel) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .safeDrawingPadding()
                     .padding(16.dp)
-                    .background(Color(0xFF1E1A14), shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                    .background(Color(0xFF1E1A14), shape = androidx.compose.foundation.shape.RoundedCornerShape(Radii.sm))
                     .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 Text(text = stringResource(notice!!))

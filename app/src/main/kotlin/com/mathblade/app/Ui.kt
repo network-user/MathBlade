@@ -7,11 +7,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -37,8 +40,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val CardSurface = Color(0xFF1E1A14)
-private val CardInk = Color(0xFFF2EAD8)
+private val CardSurface = GameColors.surface
+private val CardInk = GameColors.ink
 
 @Composable
 fun gameCardColors() = CardDefaults.cardColors(
@@ -47,13 +50,32 @@ fun gameCardColors() = CardDefaults.cardColors(
 )
 
 /**
- * Full-screen background picture (bg_* are opaque RGB images, shown
- * full-screen as intended). A dark scrim keeps text readable.
+ * Unified full-screen background. The old [imageRes] call shape is kept so
+ * every existing screen compiles, but the scene is now the single vector
+ * atmosphere used by the camp as well. A dark scrim keeps text readable.
+ * [regionId] selects the palette (1..5) of the vector scene.
  */
 @Composable
-fun FullscreenBackground(imageRes: Int, content: @Composable () -> Unit) {
-    GameAtmosphere(modifier = Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalContentColor provides Color(0xFFF2EAD8)) {
+fun FullscreenBackground(
+    imageRes: Int?,
+    modifier: Modifier = Modifier,
+    regionId: Int = 1,
+    content: @Composable () -> Unit
+) {
+    Box(modifier = modifier.fillMaxSize()) {
+        VectorAtmosphere(regionId = regionId, modifier = Modifier.fillMaxSize()) {}
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawRect(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xB312100C),
+                        Color(0x9912100C),
+                        Color(0xD612100C)
+                    )
+                )
+            )
+        }
+        CompositionLocalProvider(LocalContentColor provides GameColors.ink) {
             content()
         }
     }
@@ -176,17 +198,18 @@ fun MenuCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(Radii.md),
         colors = gameCardColors()
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(Spacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (imageRes != null) {
                 PixelItem(imageRes, modifier = Modifier.size(56.dp))
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(Spacing.md))
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -211,6 +234,6 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
         color = GameColors.ink,
-        modifier = modifier.padding(vertical = 8.dp)
+        modifier = modifier.padding(vertical = Spacing.sm)
     )
 }

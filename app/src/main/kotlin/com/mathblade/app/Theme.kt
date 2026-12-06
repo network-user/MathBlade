@@ -8,15 +8,38 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 
 internal object GameColors {
     val ink = Color(0xFFF2EAD8)
     val muted = Color(0xFFE8D7B0)
+
+    val gold = Color(0xFFD9A441)
+    val surface = Color(0xFF1E1A14)
+    val surfaceVariant = Color(0xFF2A241C)
+    val danger = Color(0xFFE07060)
+    val success = Color(0xFF7AB86A)
+    val outline = Color(0xFF5A4A2E)
+    val dim = Color(0xFF8C8578)
 }
 
-private val Gold = Color(0xFFD9A441)
+internal object Spacing {
+    val xs = 4.dp
+    val sm = 8.dp
+    val md = 12.dp
+    val lg = 16.dp
+    val xl = 24.dp
+}
+
+internal object Radii {
+    val sm = 8.dp
+    val md = 16.dp
+    val lg = 24.dp
+}
+
+private val Gold = GameColors.gold
 private val Background = Color(0xFF12100C)
-private val Surface = Color(0xFF1E1A14)
+private val Surface = GameColors.surface
 private val Ink = GameColors.ink
 private val Muted = GameColors.muted
 
@@ -28,11 +51,11 @@ private val MathBladeColors = darkColorScheme(
     onBackground = Ink,
     surface = Surface,
     onSurface = Ink,
-    surfaceVariant = Surface,
+    surfaceVariant = GameColors.surfaceVariant,
     onSurfaceVariant = Muted,
-    error = Color(0xFFE07060),
+    error = GameColors.danger,
     onError = Ink,
-    outline = Muted
+    outline = GameColors.outline
 )
 
 /**

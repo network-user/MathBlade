@@ -49,8 +49,10 @@ import com.mathblade.core.checkRemainderAnswer
 import com.mathblade.core.dailyChallengeScore
 import com.mathblade.core.dailySeed
 import com.mathblade.core.deserialize
+import com.mathblade.core.feedbackTier
 import com.mathblade.core.generateAdaptiveList
 import com.mathblade.core.generateValidatedChallenge
+import com.mathblade.core.hitStopMs
 import com.mathblade.core.parseAnswer
 import com.mathblade.core.pickDailyErrands
 import com.mathblade.core.serialize
@@ -113,7 +115,9 @@ data class BattleSnapshot(
     val animation: CombatAnimationState,
     val runDamage: Long,
     val strikeDifficulty: Difficulty,
-    val strikeOperation: Operation
+    val strikeOperation: Operation,
+    val feedbackEpoch: Int = 0,
+    val hitStopMs: Long = 0L
 )
 
 sealed interface RunResult {
@@ -226,6 +230,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var runWrong = 0
     private var livesCarried = 3
     private var battleGen = 0
+    private var feedbackEpoch = 0
+    private var pendingHitStopMs = 0L
 
     private var dailyProblems: List<MathProblem> = emptyList()
     private var dailyShownAtMs = 0L
@@ -529,6 +535,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 audio.playPhase(settings.value.sfxEnabled)
             }
             feedback = BattleFeedback.Correct(breakdown)
+            registerFeedback(breakdown)
             vibrateCorrect()
         } else {
             battleState?.answerWrong() ?: bossBattle?.answerWrong()
@@ -541,6 +548,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             feedback = BattleFeedback.Wrong
+            registerFeedback(null)
             vibrateWrong()
         }
         emitBattle()
@@ -598,6 +606,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 audio.playPhase(settings.value.sfxEnabled)
             }
             feedback = BattleFeedback.Correct(breakdown)
+            registerFeedback(breakdown)
             val strength = maxOf(0.2f, minOf(1f, breakdown.total.toFloat() / 60f))
             audio.playHit(settings.value.sfxEnabled, strength)
             vibrateCorrect()
@@ -613,6 +622,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             feedback = BattleFeedback.Wrong
+            registerFeedback(null)
             vibrateWrong()
         }
         emitBattle()
@@ -626,6 +636,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun advanceAfterFeedback() {
+        pendingHitStopMs = 0L
         val dead = battleState?.isEnemyDead == true || bossBattle?.isEnemyDead == true
         val over = battleState?.isRunOver == true || bossBattle?.isRunOver == true
         if (over) {
@@ -734,6 +745,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Registers a feedback bundle for the UI: a new epoch re-arms effects,
+     *  hit-stop is derived from the core tier and stays non-zero only while
+     *  feedback is visible; [advanceAfterFeedback] clears it. */
+    private fun registerFeedback(breakdown: DamageBreakdown?) {
+        feedbackEpoch++
+        pendingHitStopMs = if (breakdown != null) {
+            hitStopMs(feedbackTier(breakdown.total, isCritical = false))
+        } else {
+            0L
+        }
+    }
+
     private fun emitBattle() {
         val region = battleRegion ?: run { _battle.value = null; return }
         val monster = queue.getOrNull(monsterIndex) ?: run { _battle.value = null; return }
@@ -767,7 +790,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             animation = animation,
             runDamage = runDamage,
             strikeDifficulty = strikeDifficulty,
-            strikeOperation = strikeOperation
+            strikeOperation = strikeOperation,
+            feedbackEpoch = feedbackEpoch,
+            hitStopMs = if (feedback != null) pendingHitStopMs else 0L
         )
     }
 
