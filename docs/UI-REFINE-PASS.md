@@ -47,6 +47,25 @@
 - [ ] Арена: контрастные полосы, уникальные метки юнитов, корона king tower,
       единая цветовая кодировка сторон, визуализация `ArenaSnapshot.events`.
 
+## Прогон 5: 3D через Filament (эксперимент, NE ВКЛЮЧЁН)
+
+Добавлены зависимости Filament 1.40.0 + filamat, слой
+`app/src/main/kotlin/com/mathblade/app/filament/` (FilamentEngine,
+FilamentStage, Materials, ProceduralModels) и адаптер `Battle3DStage.kt`.
+
+**Блокер:** на эмуляторе `banovano_api36` Filament не регистрирует vertex
+attributes создаваемых вручную VertexBuffer (`declared=0x0`), поэтому меши
+не рендерятся. Перепробовано: platform=MOBILE в MaterialBuilder, LIT/UNLIT,
+POSITION+TANGENTS как FLOAT4 и как interleaved, явный boundingBox, variant
+require. Материал компилируется (412 кБ), сцена создаётся, но `renderFrame`
+не показывает геометрию. Причина не установлена;hypothesis - несовместимость
+Java API 1.40 AAR и runtime с feature level 1 эмулятора.
+
+**Решение:** бой использует проверенную 2D-сцену `VectorBattleStage`.
+3D-слой оставлен в репозитории как основа для продолжения работ, но не
+подключён к экрану. Требуется отдельный прогон с физическим устройством
+или другой версией Filament/GLB-ассетами.
+
 ## Проверка после каждого прогона
 
 - `gradlew.bat :core:test`, `gradlew.bat :app:assembleDebug`.

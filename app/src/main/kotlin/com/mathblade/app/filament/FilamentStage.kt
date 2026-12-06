@@ -1,23 +1,26 @@
 package com.mathblade.app.filament
 
 import android.content.Context
+import android.util.Log
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 
+private const val TAG = "FilamentStage"
+
 /**
- * Compose-хост для сцены Filament. Размещается внутри Box.
- *
- * @param controller обновляет сцену каждый кадр до рендера.
- * @param onReady вызывается один раз, когда FilamentEngine создан и Surface готов.
+ * Compose host for a Filament scene. Uses a plain SurfaceView; the render
+ * loop runs in a Compose LaunchedEffect so a MonotonicFrameClock is available.
  */
 @Composable
 fun FilamentStage(
@@ -25,71 +28,64 @@ fun FilamentStage(
     controller: SceneController? = null,
     onReady: (FilamentEngine) -> Unit = {}
 ) {
-    // SurfaceView нужен как Context и как владелец SurfaceHolder.
-    val surfaceViewState = remember { mutableStateOf<SurfaceView?>(null) }
-    // Счётчик готового Surface: увеличивается в surfaceCreated / surfaceChanged.
-    val surfaceGeneration = remember { mutableIntStateOf(0) }
-    // Движок создаётся один раз и живёт до onDispose.
-    val engineState = remember { mutableStateOf<FilamentEngine?>(null) }
-    val onReadyRef = remember { mutableStateOf(onReady) }
-    onReadyRef.value = onReady
+    var engine by remember { mutableStateOf<FilamentEngine?>(null) }
+    var generation by remember { mutableIntStateOf(0) }
+    val controllerRef = remember { mutableStateOf(controller) }
+    val readyRef = remember { mutableStateOf(onReady) }
+    controllerRef.value = controller
+    readyRef.value = onReady
 
     AndroidView(
         modifier = modifier,
         factory = { context: Context ->
             SurfaceView(context).apply {
-                holder.addCallback(object : SurfaceHolder.Callback {
-                    override fun surfaceCreated(createdHolder: SurfaceHolder) {
-                        surfaceViewState.value = this@apply
-                        surfaceGeneration.intValue++
+                this.holder.addCallback(object : SurfaceHolder.Callback {
+                    override fun surfaceCreated(created: SurfaceHolder) {
+                        val surface = created.surface
+                        if (!surface.isValid) return
+                        if (engine == null) {
+                            Log.i(TAG, "creating Filament engine")
+                            val createdEngine = FilamentEngine(context, surface)
+                            val frame = created.surfaceFrame
+                            createdEngine.setViewport(frame.width(), frame.height())
+                            controllerRef.value?.let { createdEngine.setController(it) }
+                            readyRef.value(createdEngine)
+                            engine = createdEngine
+                        } else {
+                            engine?.recreateSwapChain(surface)
+                        }
+                        generation++
                     }
 
                     override fun surfaceChanged(
-                        changedHolder: SurfaceHolder,
+                        changed: SurfaceHolder,
                         format: Int,
                         width: Int,
                         height: Int
                     ) {
-                        surfaceViewState.value = this@apply
-                        engineState.value?.let {
-                            it.recreateSwapChain(changedHolder.surface)
+                        engine?.let {
+                            it.recreateSwapChain(changed.surface)
                             it.setViewport(width, height)
                         }
-                        surfaceGeneration.intValue++
+                        generation++
                     }
 
-                    override fun surfaceDestroyed(destroyedHolder: SurfaceHolder) {
-                        // Не destroy() движок здесь: Surface часто пересоздаётся
-                        // при сборке/возврате экрана, сцена должна сохраниться.
+                    override fun surfaceDestroyed(destroyed: SurfaceHolder) {
+                        // Engine survives surface recreation.
                     }
                 })
             }
         }
     )
 
-    // Создаём FilamentEngine один раз, когда Surface впервые готов.
-    LaunchedEffect(surfaceGeneration.intValue) {
-        if (engineState.value != null) return@LaunchedEffect
-        val view = surfaceViewState.value ?: return@LaunchedEffect
-        val surface = view.holder.surface
-        if (!surface.isValid) return@LaunchedEffect
-
-        val created = FilamentEngine(view.context, surface)
-        val frame = view.holder.surfaceFrame
-        created.setViewport(frame.width(), frame.height())
-        engineState.value = created
-        created.setController(controller)
-        onReadyRef.value(created)
+    LaunchedEffect(controller) {
+        controllerRef.value = controller
+        engine?.setController(controller)
     }
 
-    // Передаём актуальный контроллер без пересоздания движка.
-    LaunchedEffect(engineState.value, controller) {
-        engineState.value?.setController(controller)
-    }
-
-    // Цикл кадров: считаем deltaSeconds и рендерим.
-    LaunchedEffect(engineState.value) {
-        val current = engineState.value ?: return@LaunchedEffect
+    // Render loop with Compose frame clock. Keyed by engine identity + generation.
+    LaunchedEffect(engine, generation) {
+        val current = engine ?: return@LaunchedEffect
         var last = withFrameNanos { it }
         while (true) {
             withFrameNanos { now ->
@@ -100,11 +96,10 @@ fun FilamentStage(
         }
     }
 
-    // Освобождаем движок при уходе с экрана.
     DisposableEffect(Unit) {
         onDispose {
-            engineState.value?.destroy()
-            engineState.value = null
+            engine?.destroy()
+            engine = null
         }
     }
 }

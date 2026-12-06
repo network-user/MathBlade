@@ -175,31 +175,31 @@ internal class MeshLibrary(private val engine: Engine) {
     ): Pair<VertexBuffer, IndexBuffer> {
         val vb = VertexBuffer.Builder()
             .vertexCount(positions.size / 3)
-            .bufferCount(2)
+            .bufferCount(1)
             .attribute(
                 VertexBuffer.VertexAttribute.POSITION, 0,
-                VertexBuffer.AttributeType.FLOAT3, 0, 0
+                VertexBuffer.AttributeType.FLOAT3, 0, 28
             )
             .attribute(
-                VertexBuffer.VertexAttribute.TANGENTS, 1,
-                VertexBuffer.AttributeType.FLOAT4, 0, 0
+                VertexBuffer.VertexAttribute.TANGENTS, 0,
+                VertexBuffer.AttributeType.FLOAT4, 12, 28
             )
             .build(engine)
-        val pb = ByteBuffer.allocateDirect(positions.size * 4).order(ByteOrder.nativeOrder())
-        positions.forEach { pb.putFloat(it) }; pb.flip()
-        vb.setBufferAt(engine, 0, pb)
-        // Filament кодирует нормали в TANGENTS как vec4 (normal.xyz + handedness).
-        val tangentData = FloatArray(positions.size / 3 * 4)
-        var ti = 0
-        for (i in normals.indices step 3) {
-            tangentData[ti++] = normals[i]
-            tangentData[ti++] = normals[i + 1]
-            tangentData[ti++] = normals[i + 2]
-            tangentData[ti++] = 1f
+        val strideFloats = 7
+        val interleaved = FloatArray(positions.size / 3 * strideFloats)
+        var vi = 0
+        for (i in positions.indices step 3) {
+            interleaved[vi++] = positions[i]
+            interleaved[vi++] = positions[i + 1]
+            interleaved[vi++] = positions[i + 2]
+            interleaved[vi++] = normals[i]
+            interleaved[vi++] = normals[i + 1]
+            interleaved[vi++] = normals[i + 2]
+            interleaved[vi++] = 1f
         }
-        val nb = ByteBuffer.allocateDirect(tangentData.size * 4).order(ByteOrder.nativeOrder())
-        tangentData.forEach { nb.putFloat(it) }; nb.flip()
-        vb.setBufferAt(engine, 1, nb)
+        val pb = ByteBuffer.allocateDirect(interleaved.size * 4).order(ByteOrder.nativeOrder())
+        interleaved.forEach { pb.putFloat(it) }; pb.flip()
+        vb.setBufferAt(engine, 0, pb)
 
         val ib = IndexBuffer.Builder()
             .indexCount(indices.size)
@@ -277,6 +277,7 @@ open class Model3D protected constructor(
         RenderableManager.Builder(1)
             .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, mesh.first, mesh.second)
             .material(0, mi)
+            .boundingBox(com.google.android.filament.Box(floatArrayOf(0f, 0f, 0f), floatArrayOf(1f, 1f, 1f)))
             .castShadows(false)
             .receiveShadows(false)
             .build(engineRef, part)

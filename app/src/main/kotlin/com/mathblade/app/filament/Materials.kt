@@ -23,9 +23,7 @@ object FilamentMaterials {
     private const val FRAGMENT_SHADER = """
         void material(inout MaterialInputs material) {
             prepareMaterial(material);
-            material.baseColor.rgb = materialParams.baseColor;
-            material.metallic = materialParams.metallic;
-            material.roughness = materialParams.roughness;
+            material.baseColor = vec4(materialParams.baseColor, 1.0);
         }
     """
 
@@ -51,8 +49,6 @@ object FilamentMaterials {
         return try {
             material.createInstance().apply {
                 setParameter(PARAM_BASE_COLOR, baseColor[0], baseColor[1], baseColor[2])
-                setParameter(PARAM_METALLIC, metallic)
-                setParameter(PARAM_ROUGHNESS, roughness)
             }
         } catch (t: Throwable) {
             null
@@ -82,10 +78,10 @@ object FilamentMaterials {
         }
         val pkg = MaterialBuilder()
             .name("mathblade_procedural_standard")
-            .shading(MaterialBuilder.Shading.LIT)
+            .platform(MaterialBuilder.Platform.MOBILE)
+            .shading(MaterialBuilder.Shading.UNLIT)
+            .require(com.google.android.filament.filamat.MaterialBuilder.VertexAttribute.POSITION)
             .uniformParameter(MaterialBuilder.UniformType.FLOAT3, PARAM_BASE_COLOR)
-            .uniformParameter(MaterialBuilder.UniformType.FLOAT, PARAM_METALLIC)
-            .uniformParameter(MaterialBuilder.UniformType.FLOAT, PARAM_ROUGHNESS)
             .material(FRAGMENT_SHADER)
             .build(engine)
         if (!pkg.isValid) null

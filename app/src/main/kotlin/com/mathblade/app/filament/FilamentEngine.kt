@@ -31,6 +31,12 @@ fun interface SceneBuilder {
  * Создаётся один раз для Surface и освобождается в destroy().
  */
 class FilamentEngine(context: Context, surface: Surface) {
+    companion object {
+        init {
+            System.loadLibrary("filament-jni")
+        }
+    }
+
     private val engine: Engine = Engine.create()
     private val renderer: Renderer = engine.createRenderer()
     private val scene: Scene = engine.createScene()
@@ -144,17 +150,17 @@ class FilamentEngine(context: Context, surface: Surface) {
     }
 
     /** Добавляет сущность в сцену и запоминает её для корректной очистки. */
-    fun addEntity(Int: Int) {
+    fun addEntity(entity: Int) {
         if (destroyed) return
-        ownedEntities += Int
-        scene.addEntity(Int)
+        ownedEntities += entity
+        scene.addEntity(entity)
     }
 
     /** Удаляет сущность из сцены. */
-    fun removeEntity(Int: Int) {
+    fun removeEntity(entity: Int) {
         if (destroyed) return
-        ownedEntities -= Int
-        scene.removeEntity(Int)
+        ownedEntities -= entity
+        scene.removeEntity(entity)
     }
 
     /**
@@ -210,10 +216,10 @@ class FilamentEngine(context: Context, surface: Surface) {
         ownedEntities.forEach { scene.removeEntity(it) }
         ownedEntities.clear()
 
-        lightEntities.forEach { Int ->
-            scene.removeEntity(Int)
-            engine.lightManager.destroy(Int)
-            EntityManager.get().destroy(Int)
+        lightEntities.forEach { lightEntity ->
+            scene.removeEntity(lightEntity)
+            engine.lightManager.destroy(lightEntity)
+            EntityManager.get().destroy(lightEntity)
         }
         lightEntities.clear()
 
