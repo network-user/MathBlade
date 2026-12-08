@@ -1,39 +1,29 @@
 package com.mathblade.app
-import com.mathblade.R
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,145 +37,100 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
+import com.mathblade.R
 import com.mathblade.core.AnswerMode
+import com.mathblade.core.ChoiceOption
 import com.mathblade.core.CombatAnimationState
+import com.mathblade.core.Difficulty
+import com.mathblade.core.EnemyIntent
 import com.mathblade.core.Equipment
+import com.mathblade.core.HeatLevel
 import com.mathblade.core.MathProblem
 import com.mathblade.core.Operation
+import com.mathblade.core.ReasoningStep
+import com.mathblade.core.SaveData
+import com.mathblade.core.StreakBonus
+import com.mathblade.core.StrikeAction
 import com.mathblade.core.traceFor
 import kotlinx.coroutines.delay
 
-private val Ink = Color(0xFF1A1420)
-private val Paper = Color(0xFFF2EAD8)
-private val Gold = Color(0xFFE6B84A)
-private val Muted = GameColors.muted
-
-/** Damage at or above this value lands with the big stamp on the stage. */
+/** Урон начиная с этого значения бьёт большой печатью по сцене. */
 private const val BIG_HIT_THRESHOLD = 45
 
-@Composable
-fun AnswerFields(
-    problem: MathProblem,
-    onSubmit: (String?, String?, String?) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var answer by remember(problem) { mutableStateOf("") }
-    var quotient by remember(problem) { mutableStateOf("") }
-    var remainder by remember(problem) { mutableStateOf("") }
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = Paper,
-        unfocusedTextColor = Paper,
-        focusedLabelColor = Muted,
-        unfocusedLabelColor = Muted,
-        cursorColor = Gold,
-        focusedBorderColor = Gold,
-        unfocusedBorderColor = Muted
-    )
-    Column(modifier = modifier) {
-        if (problem.operation == Operation.REMAINDER) {
-            Text(
-                text = stringResource(R.string.problem_remainder_hint),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Muted
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = quotient,
-                    onValueChange = { quotient = it },
-                    label = { Text(stringResource(R.string.battle_quotient_label)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    colors = fieldColors,
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = remainder,
-                    onValueChange = { remainder = it },
-                    label = { Text(stringResource(R.string.battle_remainder_label)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    colors = fieldColors,
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        } else {
-            OutlinedTextField(
-                value = answer,
-                onValueChange = { answer = it },
-                label = { Text(stringResource(R.string.battle_answer_label)) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                colors = fieldColors,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-        Button(
-            onClick = {
-                if (problem.operation == Operation.REMAINDER) {
-                    onSubmit(null, quotient, remainder)
-                } else {
-                    onSubmit(answer, null, null)
-                }
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(stringResource(R.string.battle_answer_button))
-        }
-    }
+/** Максимум символов в одном поле ответа: длиннее школьный пример не бывает. */
+private const val MAX_ANSWER_LENGTH = 6
+
+private fun rateText(value: Double): String {
+    val rounded = kotlin.math.round(value * 100.0) / 100.0
+    val text = rounded.toString()
+    return if (text.endsWith(".0")) text.dropLast(2) else text
 }
 
-/** Animated badge showing how the player answers this strike. */
-@Composable
-fun StrikeModeBadge(mode: AnswerMode, modifier: Modifier = Modifier) {
-    val (label, color) = when (mode) {
-        AnswerMode.NUMPAD -> stringResource(R.string.battle_answer_mode_numpad) to Gold
-        AnswerMode.CHOICE -> stringResource(R.string.battle_answer_mode_choice) to Color(0xFF8FD18A)
-        AnswerMode.STEP -> stringResource(R.string.battle_answer_mode_step) to Color(0xFFC4A0FF)
-    }
-    val scale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = 1f,
-        animationSpec = androidx.compose.animation.core.spring(
-            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
-            stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
-        ),
-        label = "badge"
-    )
-    Box(
-        modifier = modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .background(color.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
-            .border(1.dp, color.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-    ) {
-        Text(text = label, color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-    }
+/** Подпись телеграфа врага. */
+private fun intentLabelRes(intent: EnemyIntent): Int = when (intent) {
+    EnemyIntent.NORMAL -> R.string.battle_intent_normal
+    EnemyIntent.HEAVY -> R.string.battle_intent_heavy
+    EnemyIntent.GUARDED -> R.string.battle_intent_guarded
+    EnemyIntent.FINISH -> R.string.battle_intent_finish
+}
+
+private fun intentAccent(intent: EnemyIntent): Color = when (intent) {
+    EnemyIntent.NORMAL -> HudGold
+    EnemyIntent.HEAVY -> HudRed
+    EnemyIntent.GUARDED -> HudBlue
+    EnemyIntent.FINISH -> HudGreen
+}
+
+/** Подпись текущего темпа ответов. */
+private fun heatLabelRes(heat: HeatLevel): Int = when (heat) {
+    HeatLevel.NONE -> R.string.battle_heat_none
+    HeatLevel.WARM -> R.string.battle_heat_warm
+    HeatLevel.CRITICAL -> R.string.battle_heat_critical
+    HeatLevel.OVERHEAT -> R.string.battle_heat_overheat
+}
+
+private fun heatAccent(heat: HeatLevel): Color = when (heat) {
+    HeatLevel.NONE -> HudMuted
+    HeatLevel.WARM -> HudGold
+    HeatLevel.CRITICAL -> HudGreen
+    HeatLevel.OVERHEAT -> HudRed
+}
+
+private fun actionLabelRes(action: StrikeAction): Int = when (action) {
+    StrikeAction.STRIKE -> R.string.battle_action_strike
+    StrikeAction.GUARD -> R.string.battle_action_guard
+    StrikeAction.FINISHER -> R.string.battle_action_finisher
+}
+
+/** Короткое объяснение эффекта действия: игрок не должен угадывать правила. */
+private fun actionHintRes(action: StrikeAction): Int = when (action) {
+    StrikeAction.STRIKE -> R.string.battle_action_strike_hint
+    StrikeAction.GUARD -> R.string.battle_action_guard_hint
+    StrikeAction.FINISHER -> R.string.battle_action_finisher_hint
 }
 
 /**
- * Answer panel for all input modes. NUMPAD keeps the classic numeric entry,
- * CHOICE offers tap-to-pick options, STEP asks for a concrete intermediate
- * value from the reasoning trace. Every path funnels into the same strike.
+ * Панель ввода ответа: цифровая панель, выбор варианта или промежуточный
+ * шаг. Все пути ведут в один удар, поэтому вызывающий код не различает
+ * режимы. Компонент общий для боя, кузницы и челленджа дня.
  */
 @Composable
 fun AnswerPanel(
     mode: AnswerMode,
     problem: MathProblem,
-    options: List<com.mathblade.core.ChoiceOption>,
-    steps: List<com.mathblade.core.ReasoningStep>,
+    options: List<ChoiceOption>,
+    steps: List<ReasoningStep>,
     targetStepIndex: Int,
     enabled: Boolean,
     onSubmitText: (String?, String?, String?) -> Unit,
@@ -193,89 +138,207 @@ fun AnswerPanel(
     modifier: Modifier = Modifier
 ) {
     when (mode) {
-        AnswerMode.NUMPAD -> AnswerFields(
-            problem = problem,
-            onSubmit = onSubmitText,
-            modifier = modifier
-        )
+        AnswerMode.NUMPAD -> {
+            val isRemainder = problem.operation == Operation.REMAINDER
+            var main by remember(problem) { mutableStateOf("") }
+            var quotient by remember(problem) { mutableStateOf("") }
+            var remainder by remember(problem) { mutableStateOf("") }
+            var active by remember(problem) { mutableIntStateOf(0) }
+
+            fun appendDigit(digit: Char) {
+                if (isRemainder && active == 1) {
+                    if (remainder.length < MAX_ANSWER_LENGTH) remainder += digit
+                } else if (isRemainder) {
+                    if (quotient.length < MAX_ANSWER_LENGTH) quotient += digit
+                } else {
+                    if (main.length < MAX_ANSWER_LENGTH) main += digit
+                }
+            }
+
+            fun backspace() {
+                if (isRemainder && active == 1) {
+                    if (remainder.isNotEmpty()) remainder = remainder.dropLast(1)
+                } else if (isRemainder) {
+                    if (quotient.isNotEmpty()) quotient = quotient.dropLast(1)
+                } else if (main.isNotEmpty()) {
+                    main = main.dropLast(1)
+                }
+            }
+
+            fun clearActive() {
+                if (isRemainder && active == 1) {
+                    remainder = ""
+                } else if (isRemainder) {
+                    quotient = ""
+                } else {
+                    main = ""
+                }
+            }
+
+            val canSubmit = if (isRemainder) {
+                quotient.isNotEmpty() && remainder.isNotEmpty()
+            } else {
+                main.isNotEmpty()
+            }
+
+            Column(modifier = modifier.fillMaxWidth()) {
+                if (isRemainder) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AnswerDisplay(
+                            value = quotient,
+                            label = stringResource(R.string.battle_quotient_label),
+                            active = active == 0,
+                            modifier = Modifier.weight(1f),
+                            onClick = { active = 0 }
+                        )
+                        AnswerDisplay(
+                            value = remainder,
+                            label = stringResource(R.string.battle_remainder_label),
+                            active = active == 1,
+                            modifier = Modifier.weight(1f),
+                            onClick = { active = 1 }
+                        )
+                    }
+                } else {
+                    AnswerDisplay(
+                        value = main,
+                        label = stringResource(R.string.battle_answer_label),
+                        active = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                NumericKeypad(
+                    enabled = enabled,
+                    onDigit = ::appendDigit,
+                    onBackspace = ::backspace,
+                    onClear = ::clearActive
+                )
+                Spacer(modifier = Modifier.height(7.dp))
+                ActionButton(
+                    label = stringResource(R.string.battle_answer_button),
+                    enabled = enabled && canSubmit,
+                    primary = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        if (isRemainder) {
+                            onSubmitText(null, quotient, remainder)
+                        } else {
+                            onSubmitText(main, null, null)
+                        }
+                    }
+                )
+            }
+        }
+
         AnswerMode.CHOICE -> {
             val visible = options.take(4)
-            Column(modifier = modifier) {
-                Text(
-                    text = stringResource(R.string.answer_choice_hint),
-                    color = Muted,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Spacer(modifier = Modifier.height(8.dp))
+            Column(modifier = modifier.fillMaxWidth()) {
                 visible.forEach { option ->
-                    Button(
-                        onClick = { onSubmitValue(option.value) },
+                    ChoiceButton(
+                        value = option.value.toString(),
                         enabled = enabled,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
-                    ) {
-                        Text(option.value.toString(), fontWeight = FontWeight.Bold)
-                    }
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp),
+                        onClick = { onSubmitValue(option.value) }
+                    )
                 }
             }
         }
+
         AnswerMode.STEP -> {
-            var stepAnswer by remember(problem) { mutableStateOf("") }
+            var entered by remember(problem) { mutableStateOf("") }
             val step = steps.getOrNull(targetStepIndex)
-            Column(modifier = modifier) {
+            Column(modifier = modifier.fillMaxWidth()) {
                 if (step != null) {
                     Text(
-                        text = stringResource(R.string.answer_step_hint),
-                        color = Muted,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
                         text = step.expression,
-                        color = Gold,
-                        style = MaterialTheme.typography.titleMedium,
+                        color = HudGold,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.Bold
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                 }
-                OutlinedTextField(
-                    value = stepAnswer,
-                    onValueChange = { stepAnswer = it },
-                    label = { Text(stringResource(R.string.answer_step_label)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Paper,
-                        unfocusedTextColor = Paper,
-                        focusedLabelColor = Muted,
-                        unfocusedLabelColor = Muted,
-                        cursorColor = Gold,
-                        focusedBorderColor = Gold,
-                        unfocusedBorderColor = Muted
-                    ),
-                    singleLine = true,
+                AnswerDisplay(
+                    value = entered,
+                    label = stringResource(R.string.answer_step_label),
+                    active = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-                Button(
-                    onClick = {
-                        stepAnswer.trim().toIntOrNull()?.let(onSubmitValue)
+                Spacer(modifier = Modifier.height(8.dp))
+                NumericKeypad(
+                    enabled = enabled,
+                    onDigit = { digit ->
+                        if (entered.length < MAX_ANSWER_LENGTH) entered += digit
                     },
-                    enabled = enabled && stepAnswer.trim().toIntOrNull() != null,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text(stringResource(R.string.battle_answer_button)) }
+                    onBackspace = { if (entered.isNotEmpty()) entered = entered.dropLast(1) },
+                    onClear = { entered = "" }
+                )
+                Spacer(modifier = Modifier.height(7.dp))
+                ActionButton(
+                    label = stringResource(R.string.battle_answer_button),
+                    enabled = enabled && entered.isNotEmpty(),
+                    primary = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        entered.trim().toIntOrNull()?.let(onSubmitValue)
+                    }
+                )
             }
         }
     }
 }
 
+/** Совместимость: старый вызов с тремя полями ввода. */
+@Composable
+fun AnswerFields(
+    problem: MathProblem,
+    onSubmit: (String?, String?, String?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AnswerPanel(
+        mode = AnswerMode.NUMPAD,
+        problem = problem,
+        options = emptyList(),
+        steps = emptyList(),
+        targetStepIndex = -1,
+        enabled = true,
+        onSubmitText = onSubmit,
+        onSubmitValue = { },
+        modifier = modifier
+    )
+}
+
+/** Плашка режима ответа: подсказывает, чего ждёт текущий удар. */
+@Composable
+fun StrikeModeBadge(mode: AnswerMode, modifier: Modifier = Modifier) {
+    val (label, color) = when (mode) {
+        AnswerMode.NUMPAD -> stringResource(R.string.battle_answer_mode_numpad) to HudGold
+        AnswerMode.CHOICE -> stringResource(R.string.battle_answer_mode_choice) to HudGreen
+        AnswerMode.STEP -> stringResource(R.string.battle_answer_mode_step) to HudBlue
+    }
+    Box(
+        modifier = modifier
+            .background(color.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 9.dp, vertical = 3.dp)
+    ) {
+        Text(text = label, color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
 /**
- * Battle screen with juice: camera shake on hits, gold/red hit flashes,
- * a particle pool over the stage, floating damage numbers, a big stamped
- * damage number on heavy hits (visual hit stop), a monster entrance
- * animation, a boss hp bar with the 60% / 30% phase markers, a "+1
- * heart" banner on boss phases, a combo badge for hot streaks, and a
- * pause overlay. Effects respect the player's settings.
+ * Экран боя.
+ *
+ * Компоновка — три слоя, а не три полосы:
+ *  0. сцена на весь экран (герой слева, монстр справа);
+ *  1. компактная карточка врага сверху: имя, здоровье, сердца, телеграф,
+ *     темп. Она плавает над сценой, а не отрезает её;
+ *  2. карточка решения снизу: действие, сила, школа и ввод ответа.
+ *
+ * Между ними сцена видна целиком, поэтому удар героя, полёт частиц и
+ * цифры урона читаются, а не сжаты в узкую щель.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int) {
     val snapshot by vm.battle.collectAsState()
@@ -287,15 +350,15 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
 
     val shake = rememberCameraShake(enabled = settings.cameraShakeEnabled)
     val particles = rememberParticleSystem(settings.effectsQuality)
-    val palette = listOf(Color(0xFFFFD66B), Color(0xFFE6B84A), Color(0xFFF2EAD8))
+    val palette = remember { listOf(Color(0xFFFFD66B), Color(0xFFE6B84A), Color(0xFFF2EAD8)) }
     val floating = remember { mutableStateListOf<FloatingDamageItem>() }
     val floatId = remember { mutableIntStateOf(0) }
     val flashGold = remember { mutableIntStateOf(0) }
     val flashRed = remember { mutableIntStateOf(0) }
+    val flashBlock = remember { mutableIntStateOf(0) }
     val burstTick = remember { mutableIntStateOf(0) }
     val bigHitTrigger = remember { mutableIntStateOf(0) }
     var bigHitDamage by remember { mutableStateOf(0) }
-    // Spаwn animation keyed by the monster slot: replays on each new foe.
     val spawnAnim = remember { Animatable(1f) }
     var lastMonsterKey by remember { mutableStateOf("") }
 
@@ -336,7 +399,7 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
     val snap = snapshot
     if (snap == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.common_loading), color = Paper)
+            Text(stringResource(R.string.common_loading), color = HudCream)
         }
         return
     }
@@ -344,7 +407,6 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
     val displayAnimation = if (snap.feedback == null) CombatAnimationState.IDLE else snap.animation
     val context = LocalContext.current
 
-    // Monster entrance: scale + fade in when the foe changes.
     val monsterKey = snap.monster.id + "#" + snap.monsterIndex
     LaunchedEffect(monsterKey) {
         if (monsterKey != lastMonsterKey) {
@@ -357,16 +419,21 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
     LaunchedEffect(snap.feedback) {
         when (val fb = snap.feedback) {
             is BattleFeedback.Correct -> {
-                flashGold.intValue++
-                burstTick.intValue++
-                floating += FloatingDamageItem(floatId.intValue++, "-" + fb.breakdown.total)
-                if (floating.size > FloatingDamagePool.MAX_ITEMS) {
-                    floating.removeAt(0)
-                }
-                shake.shake(strengthDp = 6f)
-                if (fb.breakdown.total >= BIG_HIT_THRESHOLD) {
-                    bigHitDamage = fb.breakdown.total
-                    bigHitTrigger.intValue++
+                if (fb.breakdown.total == 0) {
+                    flashBlock.intValue++
+                    shake.shake(strengthDp = 3f)
+                } else {
+                    flashGold.intValue++
+                    burstTick.intValue++
+                    floating += FloatingDamageItem(floatId.intValue++, "-" + fb.breakdown.total)
+                    if (floating.size > FloatingDamagePool.MAX_ITEMS) {
+                        floating.removeAt(0)
+                    }
+                    shake.shake(strengthDp = 6f)
+                    if (fb.breakdown.total >= BIG_HIT_THRESHOLD) {
+                        bigHitDamage = fb.breakdown.total
+                        bigHitTrigger.intValue++
+                    }
                 }
             }
             is BattleFeedback.Wrong -> {
@@ -380,268 +447,349 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Ink)
-            .imePadding()
-            .navigationBarsPadding()
-            .statusBarsPadding()
+            .background(HudInk)
             .cameraShake(shake)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Ink.copy(alpha = 0.82f))
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(monsterNameRes(snap.monster.id)),
-                            color = Paper,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        if (snap.isBoss) {
-                            Text(
-                                text = stringResource(R.string.monster_boss_label) +
-                                    " · " + stringResource(R.string.battle_boss_phase, snap.phase),
-                                color = Gold
-                            )
-                        }
-                        Text(
-                            text = stringResource(
-                                R.string.battle_monster_counter,
-                                snap.monsterIndex + 1,
-                                snap.monsterTotal
-                            ),
-                            color = Muted
-                        )
-                    }
-                    if (save.currentStreak >= 2) {
-                        Text(
-                            text = stringResource(R.string.arena_combo, save.currentStreak),
-                            color = Gold,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            modifier = Modifier.padding(end = 8.dp)
-                        )
-                    }
-                    OutlinedButton(onClick = { showPaused = true }) {
-                        Text(stringResource(R.string.battle_pause), color = Gold)
-                    }
+        // --- слой 0: сцена на весь экран ---
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val v = spawnAnim.value
+                    alpha = 0.55f + 0.45f * v
+                    scaleX = 0.96f + 0.04f * v
+                    scaleY = 0.96f + 0.04f * v
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-                if (snap.isBoss) {
-                    BossHpBar(current = snap.monsterHp, max = snap.monsterMaxHp)
-                } else {
-                    HpBar(current = snap.monsterHp, max = snap.monsterMaxHp)
-                }
-                HeartsRow(lives = snap.lives, maxLives = snap.maxLives)
-                if (snap.phaseBannerPhase != null) {
-                    Text(
-                        text = stringResource(R.string.battle_phase_changed) +
-                            " " + stringResource(R.string.battle_boss_phase, snap.phaseBannerPhase),
-                        color = Gold,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
+        ) {
+            VectorBattleStage(
+                regionId = regionId,
+                monsterId = snap.monster.id,
+                operation = snap.strikeOperation,
+                armorId = save.armorId,
+                swordId = save.equippedSword,
+                animation = displayAnimation,
+                showHit = snap.feedback is BattleFeedback.Correct,
+                phase = if (snap.isBoss) snap.phase else 1,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
+        // мягкие скримы сверху и снизу: сцена не спорит с панелями
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        HudInk.copy(alpha = 0.75f),
+                        Color.Transparent,
+                        Color.Transparent,
+                        HudInk.copy(alpha = 0.80f)
+                    ),
+                    startY = 0f,
+                    endY = size.height
+                )
+            )
+        }
+
+        ParticleLayer(
+            system = particles,
+            burstTrigger = burstTick.intValue,
+            burstCenter = Offset(0.72f, 0.46f),
+            burstCount = particleBurstCount(settings.effectsQuality),
+            palette = palette,
+            modifier = Modifier.fillMaxSize()
+        )
+        ImpactFlash(
+            trigger = snap.feedbackEpoch,
+            color = Color(0xFFFFD66B),
+            modifier = Modifier.fillMaxSize()
+        )
+        ImpactFlash(
+            trigger = flashBlock.intValue,
+            color = HudBlue,
+            modifier = Modifier.fillMaxSize()
+        )
+        for (item in floating) {
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                    .align(Alignment.Center)
+                    .padding(start = 60.dp, bottom = 40.dp)
             ) {
-                Box(
+                FloatingDamageText(
+                    item = item,
+                    onDone = { floating.remove(item) },
                     modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val v = spawnAnim.value
-                            alpha = 0.6f + 0.4f * v
-                            scaleX = 0.92f + 0.08f * v
-                            scaleY = 0.92f + 0.08f * v
-                        }
-                ) {
-                    VectorBattleStage(
-                        regionId = regionId,
-                        monsterId = snap.monster.id,
-                        operation = snap.strikeOperation,
-                        armorId = save.armorId,
-                        swordId = save.equippedSword,
-                        animation = displayAnimation,
-                        showHit = snap.feedback is BattleFeedback.Correct,
-                        phase = if (snap.isBoss) snap.phase else 1,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                )
+            }
+        }
+        BigHitStamp(trigger = bigHitTrigger.intValue, damage = bigHitDamage)
+        HitStopOverlay(
+            trigger = snap.feedbackEpoch,
+            durationMs = snap.hitStopMs,
+            modifier = Modifier.fillMaxSize()
+        )
+        if (snap.phaseBannerPhase != null) {
+            PhaseBanner(phase = snap.phaseBannerPhase)
+        }
+
+        // --- слой 1: карточка врага ---
+        EnemyPlate(
+            name = stringResource(monsterNameRes(snap.monster.id)),
+            isBoss = snap.isBoss,
+            phase = snap.phase,
+            monsterIndex = snap.monsterIndex,
+            monsterTotal = snap.monsterTotal,
+            hp = snap.monsterHp,
+            maxHp = snap.monsterMaxHp,
+            lives = snap.lives,
+            maxLives = snap.maxLives,
+            streak = save.currentStreak,
+            enemyIntent = snap.enemyIntent,
+            heat = snap.heat,
+            onPause = { showPaused = true },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        )
+
+        // --- слой 2: карточка решения ---
+        DecisionDeck(
+            snap = snap,
+            save = save,
+            context = context,
+            onSelectStrike = { difficulty, operation -> vm.selectStrike(difficulty, operation) },
+            onSelectAction = { action -> vm.selectAction(action) },
+            onLaunch = { vm.launchStrike() },
+            onCancel = { vm.cancelStrike() },
+            onSubmitText = { a, q, r -> vm.submitBattleAnswer(a, q, r) },
+            onSubmitValue = { value -> vm.submitAlternativeAnswer(value) },
+            onHint = { vm.useHint() },
+            onContinue = { vm.continueAfterFallen() },
+            onExit = { showExitDialog = true },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        )
+
+        FlashOverlay(
+            trigger = flashGold.intValue,
+            strength = 0.22f,
+            durationMs = 220,
+            color = Color(0xFFFFE9B0)
+        )
+        FlashOverlay(
+            trigger = flashRed.intValue,
+            strength = 0.28f,
+            durationMs = 260,
+            color = Color(0xFFB03020)
+        )
+
+        if (showPaused) {
+            PauseOverlay(
+                onResume = { showPaused = false },
+                onLeave = {
+                    showPaused = false
+                    vm.leaveBattle()
+                    navController.popBackStack("camp", false)
                 }
-                ParticleLayer(
-                    system = particles,
-                    burstTrigger = burstTick.intValue,
-                    burstCenter = Offset(0.74f, 0.62f),
-                    burstCount = particleBurstCount(settings.effectsQuality),
-                    palette = palette,
-                    modifier = Modifier.matchParentSize()
-                )
-                ImpactFlash(
-                    trigger = snap.feedbackEpoch,
-                    color = Color(0xFFFFD66B),
-                    modifier = Modifier.matchParentSize()
-                )
-                for (index in floating.indices) {
-                    val item = floating[index]
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .offset(
-                                x = 120.dp + 18.dp * ((index % 3) - 1),
-                                y = (-40).dp + 26.dp * (index / 3)
-                            )
-                    ) {
-                        FloatingDamageText(
-                            item = item,
-                            onDone = { floating.remove(item) },
-                            modifier = Modifier
+            )
+        }
+    }
+}
+
+/**
+ * Карточка врага: одна строка с именем, вторая — здоровье, третья —
+ * сердца и два индикатора (телеграф и темп). Всё компактно, чтобы не
+ * закрывать сцену.
+ */
+@Composable
+private fun EnemyPlate(
+    name: String,
+    isBoss: Boolean,
+    phase: Int,
+    monsterIndex: Int,
+    monsterTotal: Int,
+    hp: Int,
+    maxHp: Int,
+    lives: Int,
+    maxLives: Int,
+    streak: Int,
+    enemyIntent: EnemyIntent,
+    heat: HeatLevel,
+    onPause: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    FloatingPanel(modifier = modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        text = name,
+                        color = HudCream,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                    if (isBoss) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.monster_boss_label) + " · " +
+                                stringResource(R.string.battle_boss_phase, phase),
+                            color = HudGold,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
-                BigHitStamp(trigger = bigHitTrigger.intValue, damage = bigHitDamage)
-                HitStopOverlay(
-                    trigger = snap.feedbackEpoch,
-                    durationMs = snap.hitStopMs,
-                    modifier = Modifier.matchParentSize()
+                Text(
+                    text = stringResource(
+                        R.string.battle_monster_counter,
+                        monsterIndex + 1,
+                        monsterTotal
+                    ),
+                    color = HudMuted,
+                    fontSize = 11.sp
                 )
-                PhaseLifeBanner(phaseBanner = snap.phaseBannerPhase)
             }
+            if (streak >= 2) {
+                StatPill(
+                    label = stringResource(R.string.arena_combo, streak),
+                    value = "x" + rateText(StreakBonus.bonus(streak)),
+                    modifier = Modifier.padding(end = 6.dp)
+                )
+            }
+            ChipButton(
+                label = stringResource(R.string.battle_pause),
+                selected = false,
+                modifier = Modifier.width(74.dp),
+                accent = HudGold,
+                onClick = onPause
+            )
+        }
+        Spacer(modifier = Modifier.height(7.dp))
+        HpTrack(
+            current = hp,
+            max = maxHp,
+            boss = isBoss,
+            markers = if (isBoss) listOf(0.6f, 0.3f) else emptyList(),
+            showValue = false
+        )
+        Spacer(modifier = Modifier.height(7.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            HeartTrack(lives = lives, maxLives = maxLives)
+            Spacer(modifier = Modifier.weight(1f))
+            StatPill(
+                label = stringResource(R.string.battle_intent_label),
+                value = stringResource(intentLabelRes(enemyIntent)),
+                accent = intentAccent(enemyIntent)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            StatPill(
+                label = stringResource(R.string.battle_heat_label),
+                value = stringResource(heatLabelRes(heat)),
+                accent = heatAccent(heat)
+            )
+        }
+    }
+}
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 460.dp)
-                    .background(Ink.copy(alpha = 0.92f))
-                    .verticalScroll(rememberScrollState())
-                    .padding(12.dp)
-            ) {
-                val problem = snap.problem
-                if (snap.fallen != null) {
+/**
+ * Карточка решения: замах (действие, сила, школа) или ввод ответа,
+ * либо итог павшего врага. Одна панель на все состояния, поэтому экран
+ * не «прыгает» между фазами боя.
+ */
+@Composable
+private fun DecisionDeck(
+    snap: BattleSnapshot,
+    save: SaveData,
+    context: android.content.Context,
+    onSelectStrike: (Difficulty, Operation) -> Unit,
+    onSelectAction: (StrikeAction) -> Unit,
+    onLaunch: () -> Unit,
+    onCancel: () -> Unit,
+    onSubmitText: (String?, String?, String?) -> Unit,
+    onSubmitValue: (Int) -> Unit,
+    onHint: () -> Unit,
+    onContinue: () -> Unit,
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    FloatingPanel(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(max = 460.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+        ) {
+            val fallen = snap.fallen
+            val problem = snap.problem
+
+            when {
+                fallen != null -> {
                     Text(
                         text = stringResource(
                             R.string.battle_fallen_title,
-                            stringResource(monsterNameRes(snap.fallen.monsterId))
+                            stringResource(monsterNameRes(fallen.monsterId))
                         ),
-                        color = Paper,
-                        style = MaterialTheme.typography.headlineSmall,
+                        color = HudCream,
+                        fontSize = 19.sp,
                         fontWeight = FontWeight.Bold
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = stringResource(
-                            R.string.battle_fallen_reward,
-                            snap.fallen.gold,
-                            snap.fallen.xp
-                        ),
-                        color = Gold,
-                        style = MaterialTheme.typography.titleMedium
+                        text = stringResource(R.string.battle_fallen_reward, fallen.gold, fallen.xp),
+                        color = HudGold,
+                        fontSize = 14.sp
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Button(
-                        onClick = { vm.continueAfterFallen() },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(stringResource(R.string.battle_next_monster)) }
-                } else if (problem == null) {
-                    if (snap.isBoss && snap.phase == 1) {
-                        Text(
-                            text = stringResource(bossIntroRes(snap.regionId)),
-                            color = Gold,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                    }
-                    Text(stringResource(R.string.strike_hint), color = Muted)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(stringResource(R.string.strike_power), color = Paper, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StrikeChip(
-                            label = stringResource(R.string.strike_easy),
-                            selected = snap.strikeDifficulty == com.mathblade.core.Difficulty.EASY,
-                            onClick = { vm.selectStrike(com.mathblade.core.Difficulty.EASY, snap.strikeOperation) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        StrikeChip(
-                            label = stringResource(R.string.strike_medium),
-                            selected = snap.strikeDifficulty == com.mathblade.core.Difficulty.MEDIUM,
-                            onClick = { vm.selectStrike(com.mathblade.core.Difficulty.MEDIUM, snap.strikeOperation) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        StrikeChip(
-                            label = stringResource(R.string.strike_hard),
-                            selected = snap.strikeDifficulty == com.mathblade.core.Difficulty.HARD,
-                            onClick = { vm.selectStrike(com.mathblade.core.Difficulty.HARD, snap.strikeOperation) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    val sword = Equipment.swordById(save.equippedSword)
-                    val swordRate = sword?.effectiveMultiplier(save.forgeLevels[save.equippedSword] ?: 0) ?: 1.0
-                    val schoolRate = snap.strikeOperation.damageCoefficient()
-                    val streakRate = com.mathblade.core.StreakBonus.bonus(save.currentStreak)
-                    val approx = kotlin.math.round(
-                        snap.strikeDifficulty.baseDamage * schoolRate * swordRate * streakRate
-                    ).toInt().coerceAtLeast(1)
-                    Text(
-                        text = stringResource(
-                            R.string.strike_preview,
-                            snap.strikeDifficulty.baseDamage,
-                            rateText(schoolRate),
-                            rateText(swordRate),
-                            approx
-                        ),
-                        color = Gold
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(stringResource(R.string.strike_school), color = Paper, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    androidx.compose.foundation.layout.FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        com.mathblade.core.Operation.entries.forEach { op ->
-                            StrikeChip(
-                                label = stringResource(operationNameRes(op)),
-                                selected = snap.strikeOperation == op,
-                                onClick = { vm.selectStrike(snap.strikeDifficulty, op) }
-                            )
-                        }
-                    }
                     Spacer(modifier = Modifier.height(10.dp))
-                    Button(
-                        onClick = { vm.launchStrike() },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(stringResource(R.string.strike_launch)) }
-                } else {
+                    ActionButton(
+                        label = stringResource(R.string.battle_next_monster),
+                        primary = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onContinue
+                    )
+                }
+
+                problem == null -> {
+                    StrikeSetup(
+                        snap = snap,
+                        save = save,
+                        onSelectStrike = onSelectStrike,
+                        onSelectAction = onSelectAction,
+                        combo = snap.combo,
+                        onLaunch = onLaunch
+                    )
+                }
+
+                else -> {
                     val trace = remember(problem) { traceFor(problem) }
                     val problemText = remember(problem) { formatProblem(context, problem) }
-                    Text(
-                        text = problemText,
-                        color = Paper,
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = stringResource(
-                                R.string.battle_school_label,
-                                stringResource(operationNameRes(problem.operation))
-                            ),
-                            color = Muted
+                            text = problemText,
+                            color = HudCream,
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
                         )
                         StrikeModeBadge(snap.answerMode)
                     }
+                    Text(
+                        text = stringResource(
+                            R.string.battle_school_label,
+                            stringResource(operationNameRes(problem.operation))
+                        ),
+                        color = HudMuted,
+                        fontSize = 11.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+
                     if (snap.feedback == null) {
-                        CompactMathHint(trace = trace, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
-                        Spacer(modifier = Modifier.height(8.dp))
                         AnswerPanel(
                             mode = snap.answerMode,
                             problem = problem,
@@ -649,159 +797,295 @@ fun BattleScreen(vm: GameViewModel, navController: NavController, regionId: Int)
                             steps = trace.steps,
                             targetStepIndex = snap.targetStepIndex,
                             enabled = true,
-                            onSubmitText = { a, q, r -> vm.submitBattleAnswer(a, q, r) },
-                            onSubmitValue = { value -> vm.submitAlternativeAnswer(value) }
+                            onSubmitText = onSubmitText,
+                            onSubmitValue = onSubmitValue
                         )
-                        TextButton(onClick = { vm.cancelStrike() }) {
-                            Text(stringResource(R.string.strike_change), color = Gold)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        ActionButton(
+                            label = stringResource(R.string.strike_change),
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = onCancel
+                        )
+                    } else {
+                        when (val fb = snap.feedback) {
+                            is BattleFeedback.Correct -> {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = stringResource(R.string.battle_correct),
+                                        color = HudGreen,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    if (fb.breakdown.total > 0) {
+                                        Text(
+                                            text = "-" + fb.breakdown.total,
+                                            color = HudGold,
+                                            fontSize = 22.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    } else {
+                                        Text(
+                                            text = stringResource(R.string.battle_blocked),
+                                            color = HudBlue,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                if (fb.breakdown.total > 0) {
+                                    Text(
+                                        text = fb.breakdown.breakdownText,
+                                        color = HudMuted,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                            is BattleFeedback.Wrong -> {
+                                Text(
+                                    text = stringResource(R.string.battle_wrong),
+                                    color = HudRed,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            null -> Unit
                         }
-                    }
-                    when (val fb = snap.feedback) {
-                        is BattleFeedback.Correct -> {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = stringResource(R.string.battle_correct) + " -" + fb.breakdown.total,
-                                color = Gold,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(text = fb.breakdown.breakdownText, color = Paper)
-                        }
-                        is BattleFeedback.Wrong -> {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = stringResource(R.string.battle_wrong),
-                                color = Color(0xFFE07060),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        null -> Unit
-                    }
-                    if (snap.feedback != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
                         MathVisualCard(
                             trace = trace,
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             showHint = false
                         )
                     }
+
                     if (Equipment.amuletRevealsLastDigit(save.amuletId)) {
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         if (snap.hintDigit != null) {
-                            Text(stringResource(R.string.battle_hint_text, snap.hintDigit), color = Gold)
+                            Text(
+                                text = stringResource(R.string.battle_hint_text, snap.hintDigit),
+                                color = HudGold,
+                                fontSize = 12.sp
+                            )
                         } else if (!snap.hintUsed) {
-                            OutlinedButton(
-                                onClick = { vm.useHint() },
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text(stringResource(R.string.battle_hint_button)) }
+                            ActionButton(
+                                label = stringResource(R.string.battle_hint_button),
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = onHint
+                            )
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = { showExitDialog = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text(stringResource(R.string.common_to_camp)) }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            ActionButton(
+                label = stringResource(R.string.common_to_camp),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onExit
+            )
+        }
+    }
+}
+
+/** Замах: действие, сила удара, школа и прогноз урона. */
+@Composable
+private fun StrikeSetup(
+    snap: BattleSnapshot,
+    save: SaveData,
+    onSelectStrike: (Difficulty, Operation) -> Unit,
+    onSelectAction: (StrikeAction) -> Unit,
+    combo: Int,
+    onLaunch: () -> Unit
+) {
+    Text(
+        text = stringResource(R.string.battle_action_label),
+        color = HudCream,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold
+    )
+    Spacer(modifier = Modifier.height(5.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+        StrikeAction.entries.forEach { candidate ->
+            val affordable = candidate != StrikeAction.FINISHER || combo >= 2
+            Box(modifier = Modifier.weight(1f)) {
+                ChipButton(
+                    label = stringResource(actionLabelRes(candidate)),
+                    selected = snap.action == candidate,
+                    enabled = affordable,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onSelectAction(candidate) }
+                )
             }
         }
-
-        FlashOverlay(
-            trigger = flashGold.intValue,
-            strength = 0.26f,
-            durationMs = 220,
-            color = Color(0xFFFFE9B0)
+    }
+    Spacer(modifier = Modifier.height(4.dp))
+    Text(
+        text = stringResource(actionHintRes(snap.action)),
+        color = HudMuted,
+        fontSize = 10.sp
+    )
+    Spacer(modifier = Modifier.height(4.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        MeterDots(filled = combo.coerceIn(0, 4), total = 4)
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = stringResource(R.string.battle_combo_charges, combo.coerceIn(0, 4)),
+            color = if (combo >= 2) HudGold else HudMuted,
+            fontSize = 10.sp
         )
-        FlashOverlay(
-            trigger = flashRed.intValue,
-            strength = 0.30f,
-            durationMs = 260,
-            color = Color(0xFFB03020)
-        )
+    }
 
-        if (showPaused) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(Color(0xF212100C))
-                    .clickable(
-                        indication = null,
-                        interactionSource = remember { MutableInteractionSource() }
-                    ) { }
-            ) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = stringResource(R.string.battle_paused_title),
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = Paper,
-                        fontWeight = FontWeight.Bold
+    Spacer(modifier = Modifier.height(9.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+        val difficulties = listOf(Difficulty.EASY, Difficulty.MEDIUM, Difficulty.HARD)
+        difficulties.forEach { difficulty ->
+            val selected = snap.strikeDifficulty == difficulty
+            Box(modifier = Modifier.weight(1f)) {
+                ChipButton(
+                    label = stringResource(difficultyNameRes(difficulty)),
+                    selected = selected,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onSelectStrike(difficulty, snap.strikeOperation) }
+                )
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(9.dp))
+    Text(
+        text = stringResource(R.string.strike_school),
+        color = HudCream,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold
+    )
+    Spacer(modifier = Modifier.height(5.dp))
+
+    val operations = Operation.entries
+    var index = 0
+    while (index < operations.size) {
+        val rowOps = operations.drop(index).take(3)
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+            rowOps.forEach { op ->
+                Box(modifier = Modifier.weight(1f)) {
+                    ChipButton(
+                        label = stringResource(operationNameRes(op)),
+                        selected = snap.strikeOperation == op,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { onSelectStrike(snap.strikeDifficulty, op) }
                     )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Button(
-                        onClick = { showPaused = false },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(stringResource(R.string.battle_resume)) }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = {
-                            showPaused = false
-                            vm.leaveBattle()
-                            navController.popBackStack("camp", false)
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(stringResource(R.string.common_to_camp)) }
                 }
             }
+            repeat(3 - rowOps.size) {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+        Spacer(modifier = Modifier.height(5.dp))
+        index += 3
+    }
+
+    val sword = Equipment.swordById(save.equippedSword)
+    val swordRate = sword?.effectiveMultiplier(save.forgeLevels[save.equippedSword] ?: 0) ?: 1.0
+    val schoolRate = snap.strikeOperation.damageCoefficient()
+    val streakRate = StreakBonus.bonus(save.currentStreak)
+    val heatMultiplier = when (snap.heat) {
+        HeatLevel.NONE -> 1.0
+        HeatLevel.WARM -> 1.1
+        HeatLevel.CRITICAL -> 1.35
+        HeatLevel.OVERHEAT -> 0.8
+    }
+    val actionMultiplier = when (snap.action) {
+        StrikeAction.STRIKE -> 1.0
+        StrikeAction.GUARD -> 0.0
+        StrikeAction.FINISHER -> 1.5
+    }
+    val approx = kotlin.math.round(
+        snap.strikeDifficulty.baseDamage * schoolRate * swordRate * streakRate *
+            heatMultiplier * actionMultiplier
+    ).toInt()
+
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        StatPill(
+            label = stringResource(R.string.strike_power),
+            value = snap.strikeDifficulty.baseDamage.toString(),
+            modifier = Modifier.weight(1f)
+        )
+        StatPill(
+            label = stringResource(R.string.strike_school),
+            value = rateText(schoolRate),
+            modifier = Modifier.weight(1f),
+            accent = HudGreen
+        )
+        StatPill(
+            label = stringResource(R.string.strike_weapon),
+            value = rateText(swordRate),
+            modifier = Modifier.weight(1f),
+            accent = HudBlue
+        )
+        StatPill(
+            label = stringResource(R.string.strike_preview, approx),
+            value = if (approx > 0) approx.toString() else "—",
+            modifier = Modifier.weight(1f),
+            accent = HudGold
+        )
+    }
+
+    if (snap.isBoss && snap.phase == 1) {
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = stringResource(bossIntroRes(snap.regionId)),
+            color = HudGold,
+            fontSize = 12.sp
+        )
+    }
+
+    Spacer(modifier = Modifier.height(9.dp))
+    ActionButton(
+        label = stringResource(R.string.strike_launch),
+        primary = true,
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onLaunch
+    )
+}
+
+/** Оверлей паузы: продолжить или выйти в лагерь. */
+@Composable
+private fun PauseOverlay(onResume: () -> Unit, onLeave: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xF20E0B09))
+    ) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = stringResource(R.string.battle_paused_title),
+                color = HudCream,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(18.dp))
+            ActionButton(
+                label = stringResource(R.string.battle_resume),
+                primary = true,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onResume
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            ActionButton(
+                label = stringResource(R.string.common_to_camp),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onLeave
+            )
         }
     }
 }
 
-/**
- * Boss hp bar with the phase threshold markers: the boss changes school
- * when hp drops to 60% and 30% of max, so both values are drawn as gold
- * ticks on the bar.
- */
-@Composable
-private fun BossHpBar(current: Int, max: Int, modifier: Modifier = Modifier) {
-    Canvas(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(14.dp)
-    ) {
-        val w = size.width
-        val h = size.height
-        drawRoundRect(
-            color = Color(0xFF3A3226),
-            cornerRadius = CornerRadius(6.dp.toPx())
-        )
-        val frac = if (max > 0) (current.toFloat() / max) else 0f
-        drawRoundRect(
-            color = Color(0xFFC0392B),
-            size = Size(w * frac.coerceIn(0f, 1f), h),
-            cornerRadius = CornerRadius(6.dp.toPx())
-        )
-        val marker60 = w * 0.6f
-        val marker30 = w * 0.3f
-        drawLine(
-            color = Gold,
-            start = Offset(marker60, 0f),
-            end = Offset(marker60, h),
-            strokeWidth = 3f
-        )
-        drawLine(
-            color = Gold,
-            start = Offset(marker30, 0f),
-            end = Offset(marker30, h),
-            strokeWidth = 3f
-        )
-    }
-}
-
-/** Heavy-hit stamp: the damage number slams onto the stage, 1.7 to 1.0 scale. */
+/** Печать большого урона: цифра влетает и оседает. */
 @Composable
 private fun BigHitStamp(trigger: Int, damage: Int) {
     var visible by remember { mutableStateOf(false) }
@@ -809,9 +1093,9 @@ private fun BigHitStamp(trigger: Int, damage: Int) {
     LaunchedEffect(trigger) {
         if (trigger > 0) {
             visible = true
-            scale.snapTo(1.7f)
+            scale.snapTo(1.8f)
             scale.animateTo(1f, tween(140))
-            delay(500)
+            delay(480)
             visible = false
         }
     }
@@ -820,7 +1104,7 @@ private fun BigHitStamp(trigger: Int, damage: Int) {
         Text(
             text = "-" + damage,
             color = Color(0xFFFFE9B0),
-            fontSize = 44.sp,
+            fontSize = 46.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.graphicsLayer {
                 scaleX = scale.value
@@ -830,67 +1114,31 @@ private fun BigHitStamp(trigger: Int, damage: Int) {
     }
 }
 
-/** "+1 heart" banner shown when a boss phase fires; fades itself out. */
+/** Баннер смены фазы босса. */
 @Composable
-private fun PhaseLifeBanner(phaseBanner: Int?) {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(phaseBanner) {
-        if (phaseBanner != null) {
-            visible = true
-            delay(1100)
-            visible = false
-        } else {
-            visible = false
-        }
-    }
-    if (!visible || phaseBanner == null) return
+private fun PhaseBanner(phase: Int) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
-                .padding(top = 84.dp)
-                .background(Color(0xCC1E1A14), RoundedCornerShape(10.dp))
-                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .padding(top = 120.dp)
+                .background(HudPanel.copy(alpha = 0.92f), RoundedCornerShape(14.dp))
+                .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             Text(
-                text = stringResource(R.string.battle_phase_changed) +
-                    " " + stringResource(R.string.battle_boss_phase, phaseBanner),
-                color = Gold,
+                text = stringResource(R.string.battle_phase_changed) + " " +
+                    stringResource(R.string.battle_boss_phase, phase),
+                color = HudGold,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp
             )
             Text(
                 text = "+1 " + stringResource(R.string.heart_symbol),
-                color = Color(0xFFC0392B),
+                color = HudRed,
                 fontWeight = FontWeight.Bold,
                 fontSize = 20.sp
             )
         }
-    }
-}
-
-private fun rateText(value: Double): String {
-    val rounded = kotlin.math.round(value * 100.0) / 100.0
-    val text = rounded.toString()
-    return if (text.endsWith(".0")) text.dropLast(2) else text
-}
-
-@Composable
-private fun StrikeChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Button(
-        onClick = onClick,
-        modifier = modifier,
-        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-            containerColor = if (selected) Gold else Color(0xFF2A241C),
-            contentColor = if (selected) Ink else Paper
-        )
-    ) {
-        Text(label)
     }
 }
 
@@ -899,27 +1147,40 @@ fun DeathScreen(vm: GameViewModel, navController: NavController) {
     val result = (vm.runResult.collectAsState().value as? RunResult.Death)
     FullscreenBackground(R.drawable.bg_camp) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(24.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(Spacing.xl),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = stringResource(R.string.death_title),
                 style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                color = HudCream
             )
             Spacer(modifier = Modifier.height(12.dp))
-            Text(text = stringResource(R.string.death_text))
+            Text(
+                text = stringResource(R.string.death_text),
+                color = HudMuted,
+                textAlign = TextAlign.Center
+            )
             if (result != null) {
                 Spacer(modifier = Modifier.height(12.dp))
-                Text(text = stringResource(R.string.death_run_damage, result.runDamage))
-                Text(text = stringResource(R.string.battle_fallen_reward, result.runGold, result.runXp))
+                Text(text = stringResource(R.string.death_run_damage, result.runDamage), color = HudGold)
+                Text(
+                    text = stringResource(R.string.battle_fallen_reward, result.runGold, result.runXp),
+                    color = HudCream
+                )
             }
             Spacer(modifier = Modifier.height(24.dp))
-            Button(
-                onClick = { navController.popBackStack("camp", false) },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(stringResource(R.string.common_to_camp)) }
+            ActionButton(
+                label = stringResource(R.string.common_to_camp),
+                primary = true,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { navController.popBackStack("camp", false) }
+            )
         }
     }
 }
@@ -930,21 +1191,27 @@ fun VictoryScreen(vm: GameViewModel, navController: NavController) {
     val stars = vm.lastRunStars.collectAsState().value
     FullscreenBackground(R.drawable.bg_camp) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(24.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(Spacing.xl),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = stringResource(R.string.victory_title),
                 style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                color = HudGold
             )
             Spacer(modifier = Modifier.height(12.dp))
-            Text(text = stringResource(R.string.victory_text))
             if (result != null) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(text = stringResource(bossOutroRes(result.regionId)), color = GameColors.muted)
-                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(bossOutroRes(result.regionId)),
+                    color = HudMuted,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(10.dp))
                 if (stars != null) {
                     Text(
                         text = buildString {
@@ -952,37 +1219,46 @@ fun VictoryScreen(vm: GameViewModel, navController: NavController) {
                             repeat(3 - stars) { append("☆") }
                         },
                         fontSize = 34.sp,
-                        color = Gold,
+                        color = HudGold,
                         fontWeight = FontWeight.Bold
                     )
                     if (stars == 3) {
                         Text(
                             text = stringResource(R.string.victory_perfect),
-                            color = Gold,
+                            color = HudGold,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                 }
-                Text(text = stringResource(R.string.victory_reward, result.runGold, result.runXp))
-                Text(text = stringResource(R.string.victory_run_damage, result.runDamage))
+                Text(
+                    text = stringResource(R.string.victory_reward, result.runGold, result.runXp),
+                    color = HudCream
+                )
+                Text(
+                    text = stringResource(R.string.victory_run_damage, result.runDamage),
+                    color = HudCream
+                )
                 Spacer(modifier = Modifier.height(8.dp))
                 if (result.nextRegionId != null) {
                     Text(
                         text = stringResource(
                             R.string.victory_region_unlocked,
                             stringResource(regionNameRes(result.nextRegionId))
-                        )
+                        ),
+                        color = HudGold
                     )
                 } else {
-                    Text(text = stringResource(R.string.victory_last_region))
+                    Text(text = stringResource(R.string.victory_last_region), color = HudCream)
                 }
             }
             Spacer(modifier = Modifier.height(24.dp))
-            Button(
-                onClick = { navController.popBackStack("camp", false) },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(stringResource(R.string.common_to_camp)) }
+            ActionButton(
+                label = stringResource(R.string.common_to_camp),
+                primary = true,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { navController.popBackStack("camp", false) }
+            )
         }
     }
 }

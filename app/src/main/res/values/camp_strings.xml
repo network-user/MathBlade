@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Строки лагеря, которых не было в основных strings.xml: заголовок сетки
+  дел и звёзды прохождения регионов.
+-->
+<resources>
+    <string name="camp_services">Дела</string>
+    <string name="camp_stars_label">Звёзды</string>
+    <string name="camp_stars_value">%1$d из 15</string>
+</resources>

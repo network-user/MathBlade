@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camp_services">Activities</string>
+    <string name="camp_stars_label">Stars</string>
+    <string name="camp_stars_value">%1$d of 15</string>
+</resources>

@@ -1,6 +1,7 @@
 package com.mathblade.app
 import com.mathblade.R
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -8,11 +9,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -20,8 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -32,11 +31,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -51,22 +50,30 @@ import com.mathblade.core.World
 
 private val HudOverlap = 28.dp
 
+/**
+ * Лагерь — единственный экран, откуда доступно всё остальное.
+ *
+ * Арена и конструктор колоды раньше жили в нависающей нижней панели
+ * MainActivity: она перекрывала конец списка, и последние плитки нельзя было
+ * нажать. Теперь это обычные плитки сетки «Дела», а панель убрана.
+ */
 @Composable
 fun CampScreen(vm: GameViewModel, navController: NavController) {
     val save by vm.save.collectAsState()
     val currentQuest = vm.currentQuestId()
+    val totalStars = save.starsByRegion.values.sum()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF12100C))
+            .background(GameColors.background)
             .verticalScroll(rememberScrollState())
     ) {
         CampHeroHeader(save.armorId, save.equippedSword)
         Column(
             modifier = Modifier
                 .padding(horizontal = Spacing.lg)
-                .padding(bottom = Spacing.md)
+                .padding(bottom = Spacing.xl)
                 .offset(y = (-HudOverlap))
         ) {
             CampHudStrip(
@@ -80,7 +87,8 @@ fun CampScreen(vm: GameViewModel, navController: NavController) {
                     stringResource(questNameRes(currentQuest))
                 } else {
                     stringResource(R.string.camp_no_quest)
-                }
+                },
+                stars = totalStars
             )
 
             Spacer(modifier = Modifier.height(Spacing.lg))
@@ -88,6 +96,7 @@ fun CampScreen(vm: GameViewModel, navController: NavController) {
             RegionGrid(
                 regions = World.regions,
                 unlockedRegion = save.unlockedRegion,
+                starsByRegion = save.starsByRegion,
                 onGate = { regionId ->
                     vm.startBattle(regionId)
                     navController.navigate("battle/$regionId")
@@ -95,7 +104,7 @@ fun CampScreen(vm: GameViewModel, navController: NavController) {
             )
 
             Spacer(modifier = Modifier.height(Spacing.lg))
-            SectionTitle(stringResource(R.string.camp_forge))
+            SectionTitle(stringResource(R.string.camp_services))
             ServiceGrid(
                 services = listOf(
                     ServiceTile(
@@ -111,14 +120,7 @@ fun CampScreen(vm: GameViewModel, navController: NavController) {
                         desc = stringResource(R.string.camp_board_desc),
                         route = "quests",
                         navController = navController
-                    )
-                )
-            )
-
-            Spacer(modifier = Modifier.height(Spacing.lg))
-            SectionTitle(stringResource(R.string.camp_chest))
-            ServiceGrid(
-                services = listOf(
+                    ),
                     ServiceTile(
                         icon = ServiceIcon.CHEST,
                         title = stringResource(R.string.camp_chest),
@@ -141,6 +143,20 @@ fun CampScreen(vm: GameViewModel, navController: NavController) {
                         navController = navController
                     ),
                     ServiceTile(
+                        icon = ServiceIcon.ARENA,
+                        title = stringResource(R.string.camp_arena),
+                        desc = stringResource(R.string.arena_rating, save.pvpRating),
+                        route = "arena",
+                        navController = navController
+                    ),
+                    ServiceTile(
+                        icon = ServiceIcon.DECK,
+                        title = stringResource(R.string.camp_deck),
+                        desc = stringResource(R.string.arena_deck_title),
+                        route = "arena_deck",
+                        navController = navController
+                    ),
+                    ServiceTile(
                         icon = ServiceIcon.SETTINGS,
                         title = stringResource(R.string.camp_settings),
                         desc = stringResource(R.string.camp_settings_desc),
@@ -149,7 +165,6 @@ fun CampScreen(vm: GameViewModel, navController: NavController) {
                     )
                 )
             )
-            Spacer(modifier = Modifier.height(Spacing.xl))
         }
     }
 }
@@ -171,10 +186,14 @@ private fun CampHeroHeader(armorId: String, swordId: String) {
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
-        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
             drawRect(
                 Brush.verticalGradient(
-                    listOf(Color.Transparent, Color(0x9912100C), Color(0xFF12100C)),
+                    listOf(
+                        androidx.compose.ui.graphics.Color.Transparent,
+                        GameColors.background.copy(alpha = 0.60f),
+                        GameColors.background
+                    ),
                     startY = size.height * 0.5f
                 )
             )
@@ -184,7 +203,7 @@ private fun CampHeroHeader(armorId: String, swordId: String) {
 
 /** Compact status card overlapping the hero bottom. */
 @Composable
-private fun CampHudStrip(title: String, gold: Int, xp: Int, quest: String) {
+private fun CampHudStrip(title: String, gold: Int, xp: Int, quest: String, stars: Int) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radii.md),
@@ -203,18 +222,23 @@ private fun CampHudStrip(title: String, gold: Int, xp: Int, quest: String) {
                 color = GameColors.muted
             )
             Spacer(modifier = Modifier.height(Spacing.sm))
-            Row(modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 HudChip(
                     label = stringResource(R.string.camp_gold_label),
                     value = stringResource(R.string.common_gold, gold),
                     color = GameColors.gold,
                     modifier = Modifier.weight(1f)
                 )
-                Spacer(modifier = Modifier.width(Spacing.sm))
                 HudChip(
                     label = stringResource(R.string.camp_xp_label),
                     value = stringResource(R.string.common_xp, xp),
                     color = GameColors.success,
+                    modifier = Modifier.weight(1f)
+                )
+                HudChip(
+                    label = stringResource(R.string.camp_stars_label),
+                    value = stringResource(R.string.camp_stars_value, stars),
+                    color = GameColors.gold,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -236,15 +260,15 @@ private fun CampHudStrip(title: String, gold: Int, xp: Int, quest: String) {
 }
 
 @Composable
-private fun HudChip(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
+private fun HudChip(label: String, value: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(Radii.sm))
             .background(GameColors.surfaceVariant)
             .padding(horizontal = Spacing.sm, vertical = Spacing.xs)
     ) {
-        Text(text = label, style = MaterialTheme.typography.labelSmall, color = GameColors.dim)
-        Text(text = value, style = MaterialTheme.typography.bodyMedium, color = color, fontWeight = FontWeight.Bold)
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = GameColors.dim, maxLines = 1)
+        Text(text = value, style = MaterialTheme.typography.bodyMedium, color = color, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -253,6 +277,7 @@ private fun HudChip(label: String, value: String, color: Color, modifier: Modifi
 private fun RegionGrid(
     regions: List<RegionDef>,
     unlockedRegion: Int,
+    starsByRegion: Map<String, Int>,
     onGate: (Int) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -265,6 +290,7 @@ private fun RegionGrid(
                     RegionCard(
                         region = region,
                         locked = region.id > unlockedRegion,
+                        stars = starsByRegion[region.id.toString()] ?: 0,
                         onGate = onGate,
                         modifier = Modifier.weight(1f)
                     )
@@ -281,6 +307,7 @@ private fun RegionGrid(
 private fun RegionCard(
     region: RegionDef,
     locked: Boolean,
+    stars: Int,
     onGate: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -326,28 +353,30 @@ private fun RegionCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = GameColors.ink
             )
+            Text(
+                text = starRow(stars),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (stars > 0) GameColors.gold else GameColors.dim
+            )
             Spacer(modifier = Modifier.height(Spacing.sm))
-            Button(
-                onClick = { onGate(region.id) },
+            ActionButton(
+                label = stringResource(R.string.camp_gate),
                 enabled = !locked,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
-                shape = RoundedCornerShape(Radii.sm),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = GameColors.gold,
-                    contentColor = Color.Black,
-                    disabledContainerColor = GameColors.surfaceVariant,
-                    disabledContentColor = GameColors.dim
-                )
-            ) {
-                Text(stringResource(R.string.camp_gate))
-            }
+                primary = !locked,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onGate(region.id) }
+            )
         }
     }
 }
 
-private enum class ServiceIcon { FORGE, BOARD, CHEST, HALL, DAILY, SETTINGS }
+/** Три звезды: заполненные — лучшее прохождение региона. */
+private fun starRow(stars: Int): String {
+    val filled = stars.coerceIn(0, 3)
+    return "★".repeat(filled) + "☆".repeat(3 - filled)
+}
+
+private enum class ServiceIcon { FORGE, BOARD, CHEST, HALL, DAILY, ARENA, DECK, SETTINGS }
 
 private data class ServiceTile(
     val icon: ServiceIcon,
@@ -381,7 +410,7 @@ private fun ServiceGrid(services: List<ServiceTile>) {
 private fun ServiceTileCard(tile: ServiceTile, modifier: Modifier = Modifier) {
     Card(
         modifier = modifier
-            .heightIn(min = 96.dp)
+            .heightIn(min = 88.dp)
             .clickable(onClick = { tile.navController.navigate(tile.route) })
             .semantics { contentDescription = tile.title },
         shape = RoundedCornerShape(Radii.md),
@@ -391,13 +420,14 @@ private fun ServiceTileCard(tile: ServiceTile, modifier: Modifier = Modifier) {
             modifier = Modifier.padding(Spacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ServiceGlyph(
-                icon = tile.icon,
+            Box(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(Radii.sm))
                     .background(GameColors.surfaceVariant)
-            )
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) { drawServiceIcon(tile.icon) }
+            }
             Spacer(modifier = Modifier.width(Spacing.sm))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -411,7 +441,7 @@ private fun ServiceTileCard(tile: ServiceTile, modifier: Modifier = Modifier) {
                     text = tile.desc,
                     style = MaterialTheme.typography.bodySmall,
                     color = GameColors.muted,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -420,20 +450,13 @@ private fun ServiceTileCard(tile: ServiceTile, modifier: Modifier = Modifier) {
 }
 
 /** Simple vector glyphs, each with a distinct silhouette for scanability. */
-@Composable
-private fun ServiceGlyph(icon: ServiceIcon, modifier: Modifier = Modifier) {
-    androidx.compose.foundation.Canvas(modifier) {
-        drawServiceIcon(icon)
-    }
-}
-
 private fun DrawScope.drawServiceIcon(icon: ServiceIcon) {
     val ink = GameColors.gold
     val w = size.width
     val h = size.height
     val cx = w / 2f
     val cy = h / 2f
-    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.07f)
+    val stroke = Stroke(width = w * 0.07f)
     when (icon) {
         ServiceIcon.FORGE -> {
             drawLine(ink, Offset(cx - w * 0.22f, cy + h * 0.22f), Offset(cx + w * 0.22f, cy + h * 0.22f), stroke.width)
@@ -441,13 +464,13 @@ private fun DrawScope.drawServiceIcon(icon: ServiceIcon) {
             drawLine(ink, Offset(cx - w * 0.18f, cy - h * 0.1f), Offset(cx + w * 0.18f, cy - h * 0.1f), stroke.width)
         }
         ServiceIcon.BOARD -> {
-            drawRect(ink, topLeft = Offset(w * 0.18f, h * 0.22f), size = androidx.compose.ui.geometry.Size(w * 0.64f, h * 0.56f), style = stroke)
+            drawRect(ink, topLeft = Offset(w * 0.18f, h * 0.22f), size = Size(w * 0.64f, h * 0.56f), style = stroke)
             repeat(3) { i ->
                 drawLine(ink, Offset(w * 0.3f, h * (0.38f + i * 0.14f)), Offset(w * 0.7f, h * (0.38f + i * 0.14f)), stroke.width)
             }
         }
         ServiceIcon.CHEST -> {
-            drawRect(ink, topLeft = Offset(w * 0.16f, h * 0.38f), size = androidx.compose.ui.geometry.Size(w * 0.68f, h * 0.4f), style = stroke)
+            drawRect(ink, topLeft = Offset(w * 0.16f, h * 0.38f), size = Size(w * 0.68f, h * 0.4f), style = stroke)
             drawLine(ink, Offset(w * 0.16f, h * 0.5f), Offset(w * 0.84f, h * 0.5f), stroke.width)
             drawCircle(ink, w * 0.06f, Offset(cx, h * 0.56f))
         }
@@ -462,6 +485,15 @@ private fun DrawScope.drawServiceIcon(icon: ServiceIcon) {
             drawCircle(ink, w * 0.3f, Offset(cx, cy), style = stroke)
             drawLine(ink, Offset(cx, cy), Offset(cx, cy - h * 0.18f), stroke.width)
             drawLine(ink, Offset(cx, cy), Offset(cx + w * 0.14f, cy + h * 0.08f), stroke.width)
+        }
+        ServiceIcon.ARENA -> {
+            drawCircle(ink, w * 0.30f, Offset(cx, cy), style = stroke)
+            drawLine(ink, Offset(cx - w * 0.16f, cy - h * 0.20f), Offset(cx + w * 0.16f, cy + h * 0.20f), stroke.width)
+            drawLine(ink, Offset(cx + w * 0.16f, cy - h * 0.20f), Offset(cx - w * 0.16f, cy + h * 0.20f), stroke.width)
+        }
+        ServiceIcon.DECK -> {
+            drawRect(ink, topLeft = Offset(w * 0.20f, h * 0.24f), size = Size(w * 0.44f, h * 0.52f), style = stroke)
+            drawRect(ink, topLeft = Offset(w * 0.34f, h * 0.32f), size = Size(w * 0.44f, h * 0.52f), style = stroke)
         }
         ServiceIcon.SETTINGS -> {
             drawCircle(ink, w * 0.12f, Offset(cx, cy), style = stroke)

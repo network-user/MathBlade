@@ -10,17 +10,43 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
+/**
+ * Единственный источник цветов игры. Экраны и HUD берут значения отсюда,
+ * локальных `Color(0xFF...)` в экранах быть не должно: раньше палитра была
+ * размазана по BattleScreen, ArenaScreen и Effects, и поменять её было негде.
+ *
+ * Роли токенов:
+ *  - ink / muted / dim — текст: основной, приглушённый, служебный;
+ *  - gold / goldDeep — акцент и его тень;
+ *  - surface / surfaceVariant / panel / panelSoft — подложки;
+ *  - line / outline — рамки и разделители;
+ *  - danger / red — ошибка и полоса здоровья;
+ *  - success / green — верный ответ и положительный эффект;
+ *  - blue / mana — вторичный акцент и мана.
+ */
 internal object GameColors {
     val ink = Color(0xFFF2EAD8)
     val muted = Color(0xFFE8D7B0)
+    val dim = Color(0xFF9C8F79)
 
-    val gold = Color(0xFFD9A441)
+    val gold = Color(0xFFE6B84A)
+    val goldDeep = Color(0xFFB08A2E)
+
+    val background = Color(0xFF12100C)
     val surface = Color(0xFF1E1A14)
     val surfaceVariant = Color(0xFF2A241C)
-    val danger = Color(0xFFE07060)
-    val success = Color(0xFF7AB86A)
+    val panel = Color(0xFF191410)
+    val panelSoft = Color(0xFF241C15)
+
     val outline = Color(0xFF5A4A2E)
-    val dim = Color(0xFF8C8578)
+    val line = Color(0xFF3B2E22)
+
+    val danger = Color(0xFFE07060)
+    val red = Color(0xFFC4443A)
+    val success = Color(0xFF7AB86A)
+    val green = Color(0xFF6FB865)
+    val blue = Color(0xFF6D9BD6)
+    val mana = Color(0xFF5C8FD6)
 }
 
 internal object Spacing {
@@ -38,7 +64,7 @@ internal object Radii {
 }
 
 private val Gold = GameColors.gold
-private val Background = Color(0xFF12100C)
+private val Background = GameColors.background
 private val Surface = GameColors.surface
 private val Ink = GameColors.ink
 private val Muted = GameColors.muted

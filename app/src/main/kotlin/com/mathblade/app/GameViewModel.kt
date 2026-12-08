@@ -21,6 +21,7 @@ import com.mathblade.core.CombatAnimationState
 import com.mathblade.core.DamageBreakdown
 import com.mathblade.core.Difficulty
 import com.mathblade.core.Economy
+import com.mathblade.core.EnemyIntent
 import com.mathblade.core.Equipment
 import com.mathblade.core.Forge
 import com.mathblade.core.ForgeAttempt
@@ -31,6 +32,8 @@ import com.mathblade.core.ChallengeRng
 import com.mathblade.core.ChoiceOption
 import com.mathblade.core.GameEvent
 import com.mathblade.core.GameEventBus
+import com.mathblade.core.HeatLevel
+import com.mathblade.core.HeatState
 import com.mathblade.core.MathProblem
 import com.mathblade.core.MonsterDef
 import com.mathblade.core.Operation
@@ -40,21 +43,25 @@ import com.mathblade.core.Reward
 import com.mathblade.core.RunRecord
 import com.mathblade.core.SaveData
 import com.mathblade.core.StreakBonus
+import com.mathblade.core.StrikeAction
 import com.mathblade.core.TrainingFromConfig
 import com.mathblade.core.WeeklyTournamentState
 import com.mathblade.core.World
 import com.mathblade.core.bossPhasesFromConfig
 import com.mathblade.core.checkAnswer
 import com.mathblade.core.checkRemainderAnswer
+import com.mathblade.core.counterDamage
 import com.mathblade.core.dailyChallengeScore
 import com.mathblade.core.dailySeed
 import com.mathblade.core.deserialize
 import com.mathblade.core.feedbackTier
 import com.mathblade.core.generateAdaptiveList
 import com.mathblade.core.generateValidatedChallenge
+import com.mathblade.core.QUICK_SPEED
 import com.mathblade.core.hitStopMs
 import com.mathblade.core.parseAnswer
 import com.mathblade.core.pickDailyErrands
+import com.mathblade.core.rollIntent
 import com.mathblade.core.serialize
 import com.mathblade.core.todayInMoscow
 import com.mathblade.core.worldFromConfig
@@ -117,7 +124,11 @@ data class BattleSnapshot(
     val strikeDifficulty: Difficulty,
     val strikeOperation: Operation,
     val feedbackEpoch: Int = 0,
-    val hitStopMs: Long = 0L
+    val hitStopMs: Long = 0L,
+    val enemyIntent: EnemyIntent = EnemyIntent.NORMAL,
+    val heat: HeatLevel = HeatLevel.NONE,
+    val combo: Int = 0,
+    val action: StrikeAction = StrikeAction.STRIKE
 )
 
 sealed interface RunResult {
@@ -148,6 +159,12 @@ data class DailyUiState(
     val finished: Boolean,
     val difficulty: com.mathblade.core.Difficulty
 )
+
+/** Множитель урона приёма: тот же, что в resolveStrike из :core. */
+private const val FINISHER_MULTIPLIER = 1.5
+
+/** Дополнительный множитель приёма по врагу, открытому для добивания. */
+private const val OPEN_MULTIPLIER = 1.25
 
 /**
  * Single ViewModel for the game. PvE consumes the assets world config
@@ -232,6 +249,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var battleGen = 0
     private var feedbackEpoch = 0
     private var pendingHitStopMs = 0L
+
+    // Тактический слой боя: телеграф врага, перегрев и заряды приёма.
+    private var enemyIntent: EnemyIntent = EnemyIntent.NORMAL
+    private var heat: HeatState = HeatState.CALM
+    private var combo: Int = 0
+    private var turn: Int = 0
+    private var strikeAction: StrikeAction = StrikeAction.STRIKE
+    private var pendingDifficulty: Difficulty = Difficulty.EASY
 
     private var dailyProblems: List<MathProblem> = emptyList()
     private var dailyShownAtMs = 0L
@@ -454,6 +479,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         strikeOperation = monster.operation
         strikeDifficulty = region.difficulty
+        pendingDifficulty = region.difficulty
+        strikeAction = StrikeAction.STRIKE
+        enemyIntent = EnemyIntent.NORMAL
+        heat = HeatState.CALM
+        combo = 0
+        turn = 0
         currentProblem = null
         currentChallenge = null
         emitBattle()
@@ -466,11 +497,43 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         emitBattle()
     }
 
+    /** Выбор действия до замаха: удар, блок или приём за два заряда комбо. */
+    fun selectAction(action: StrikeAction) {
+        if (currentProblem != null || fallen != null) return
+        if (action == StrikeAction.FINISHER && combo < 2) return
+        strikeAction = action
+        emitBattle()
+    }
+
+    /**
+     * Блок решается примером на ступень легче, приём — на ступень тяжелее.
+     * Сложность фиксируется в момент замаха, чтобы пример и расчёт урона
+     * брали одну и ту же ступень.
+     */
+    private fun actionDifficulty(base: Difficulty, action: StrikeAction): Difficulty = when (action) {
+        StrikeAction.GUARD -> when (base) {
+            Difficulty.HARD -> Difficulty.MEDIUM
+            Difficulty.MEDIUM -> Difficulty.EASY
+            Difficulty.EASY -> Difficulty.EASY
+        }
+        StrikeAction.FINISHER -> when (base) {
+            Difficulty.EASY -> Difficulty.MEDIUM
+            Difficulty.MEDIUM -> Difficulty.HARD
+            Difficulty.HARD -> Difficulty.HARD
+        }
+        StrikeAction.STRIKE -> base
+    }
+
     fun launchStrike() {
         if (currentProblem != null || fallen != null) return
         if (battleRegion == null) return
+        if (strikeAction == StrikeAction.FINISHER && combo < 2) {
+            strikeAction = StrikeAction.STRIKE
+        }
+        val difficulty = actionDifficulty(strikeDifficulty, strikeAction)
+        pendingDifficulty = difficulty
         val challenge = generateValidatedChallenge(
-            strikeDifficulty,
+            difficulty,
             listOf(strikeOperation),
             ChallengeRng(rng.nextLong())
         )
@@ -503,61 +566,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             problem.answer
         }
         val correct = value == target
-        phaseBannerPhase = null
-        val elapsed = SystemClock.elapsedRealtime() - problemShownAtMs
-        val normMultiplier = Equipment.amuletTimeNormMultiplier(_save.value.amuletId)
-        val effectiveElapsed = (elapsed / normMultiplier).toLong().coerceAtLeast(1L)
-        val sword = equippedSword()
-        if (correct) {
-            val boss = bossBattle
-            val previousPhase = boss?.phase ?: 1
-            val streakBonus = StreakBonus.bonus(_save.value.currentStreak)
-            val schoolBonus = problem.operation.damageCoefficient() *
-                sword.typeBonusFor(problem.operation) * streakBonus
-            val breakdown = battleState?.answerCorrect(problem, effectiveElapsed, schoolBonus, strikeDifficulty)
-                ?: boss?.answerCorrect(problem, effectiveElapsed, schoolBonus, strikeDifficulty)
-                ?: return false
-            runDamage += breakdown.total
-            updateSave {
-                val opId = problem.operation.id
-                it.copy(
-                    totalDamage = it.totalDamage + breakdown.total,
-                    totalSolved = it.totalSolved + 1,
-                    totalCorrect = it.totalCorrect + 1,
-                    currentStreak = it.currentStreak + 1,
-                    bestStreak = maxOf(it.bestStreak, it.currentStreak + 1),
-                    attemptsByOp = it.attemptsByOp + (opId to ((it.attemptsByOp[opId] ?: 0) + 1)),
-                    correctByOp = it.correctByOp + (opId to ((it.correctByOp[opId] ?: 0) + 1))
-                )
-            }
-            if (boss != null && boss.phase > previousPhase) {
-                phaseBannerPhase = boss.phase
-                audio.playPhase(settings.value.sfxEnabled)
-            }
-            feedback = BattleFeedback.Correct(breakdown)
-            registerFeedback(breakdown)
-            vibrateCorrect()
-        } else {
-            battleState?.answerWrong() ?: bossBattle?.answerWrong()
-            runWrong++
-            updateSave {
-                val opId = problem.operation.id
-                it.copy(
-                    totalSolved = it.totalSolved + 1,
-                    attemptsByOp = it.attemptsByOp + (opId to ((it.attemptsByOp[opId] ?: 0) + 1))
-                )
-            }
-            feedback = BattleFeedback.Wrong
-            registerFeedback(null)
-            vibrateWrong()
-        }
-        emitBattle()
-        val gen = battleGen
-        viewModelScope.launch {
-            delay(700)
-            if (gen != battleGen) return@launch
-            advanceAfterFeedback()
-        }
+        resolveAnswer(problem, correct)
         return correct
     }
 
@@ -572,22 +581,72 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val a = parseAnswer(answerText) ?: return false
             checkAnswer(problem, a)
         }
+        resolveAnswer(problem, correct)
+        return true
+    }
+
+    /** Быстрый ответ: скорость не ниже порога QUICK_SPEED из :core. */
+    private fun isQuickAnswer(difficulty: Difficulty, elapsedMs: Long): Boolean {
+        val cap = equippedSword().effectiveSpeedCap()
+        val speed = if (elapsedMs <= 0L) cap else difficulty.normSeconds * 1000.0 / elapsedMs
+        return speed.coerceIn(0.6, cap) >= QUICK_SPEED
+    }
+
+    /** Блок урона не наносит: он гасит телеграф и сохраняет сердце. */
+    private fun guardBreakdown(): DamageBreakdown = DamageBreakdown(
+        base = 0,
+        speedMultiplier = 1.0,
+        swordMultiplier = 1.0,
+        typeBonus = 1.0,
+        preciseBonus = 0,
+        total = 0,
+        breakdownText = "0"
+    )
+
+    /**
+     * Один ход боя с учётом действия, телеграфа врага и перегрева.
+     *
+     * Урон обычного удара считают [BattleState] и [BossBattle] — тактический
+     * множитель передаётся им как дополнительный бонус типа, поэтому фазы
+     * боссов и формулы :core остаются прежними. Блок не наносит урона,
+     * приём стоит два заряда комбо, тяжёлый телеграф снимает два сердца.
+     */
+    private fun resolveAnswer(problem: MathProblem, correct: Boolean) {
         phaseBannerPhase = null
         val elapsed = SystemClock.elapsedRealtime() - problemShownAtMs
         val normMultiplier = Equipment.amuletTimeNormMultiplier(_save.value.amuletId)
         val effectiveElapsed = (elapsed / normMultiplier).toLong().coerceAtLeast(1L)
-        val sword = equippedSword()
+        val difficulty = pendingDifficulty
+        val action = strikeAction
+        val intent = enemyIntent
+        val heatBefore = heat
+        val quick = isQuickAnswer(difficulty, effectiveElapsed)
+
         if (correct) {
             val boss = bossBattle
             val previousPhase = boss?.phase ?: 1
-            // Streak bonus heats consecutive correct answers; the streak
-            // used is the one BEFORE this strike lands.
+            val sword = equippedSword()
             val streakBonus = StreakBonus.bonus(_save.value.currentStreak)
             val schoolBonus = problem.operation.damageCoefficient() *
                 sword.typeBonusFor(problem.operation) * streakBonus
-            val breakdown = battleState?.answerCorrect(problem, effectiveElapsed, schoolBonus, strikeDifficulty)
-                ?: boss?.answerCorrect(problem, effectiveElapsed, schoolBonus, strikeDifficulty)
-                ?: return false
+            val actionMultiplier = if (action == StrikeAction.FINISHER) FINISHER_MULTIPLIER else 1.0
+            val openBonus = if (action == StrikeAction.FINISHER && intent.opensForFinisher) {
+                OPEN_MULTIPLIER
+            } else {
+                1.0
+            }
+            val tacticBonus = heatBefore.level.multiplier * actionMultiplier * openBonus *
+                intent.damageTakenMultiplier
+
+            val breakdown = if (action == StrikeAction.GUARD) {
+                guardBreakdown()
+            } else {
+                val combined = schoolBonus * tacticBonus
+                battleState?.answerCorrect(problem, effectiveElapsed, combined, difficulty)
+                    ?: boss?.answerCorrect(problem, effectiveElapsed, combined, difficulty)
+                    ?: return
+            }
+
             runDamage += breakdown.total
             updateSave {
                 val opId = problem.operation.id
@@ -605,13 +664,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 phaseBannerPhase = boss.phase
                 audio.playPhase(settings.value.sfxEnabled)
             }
+            heat = heatBefore.register(quick)
+            val cost = if (action == StrikeAction.FINISHER) 2 else 0
+            combo = (combo - cost + 1).coerceIn(0, 4)
             feedback = BattleFeedback.Correct(breakdown)
             registerFeedback(breakdown)
             val strength = maxOf(0.2f, minOf(1f, breakdown.total.toFloat() / 60f))
             audio.playHit(settings.value.sfxEnabled, strength)
             vibrateCorrect()
         } else {
-            battleState?.answerWrong() ?: bossBattle?.answerWrong()
+            val lost = counterDamage(intent, action)
+            repeat(lost) {
+                val state = battleState
+                if (state != null) state.answerWrong() else bossBattle?.answerWrong()
+            }
             runWrong++
             updateSave {
                 val opId = problem.operation.id
@@ -621,10 +687,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     attemptsByOp = it.attemptsByOp + (opId to ((it.attemptsByOp[opId] ?: 0) + 1))
                 )
             }
+            heat = heatBefore.register(false)
+            combo = 0
             feedback = BattleFeedback.Wrong
             registerFeedback(null)
             vibrateWrong()
         }
+
+        turn += 1
+        enemyIntent = rollIntent(rng, turn, bossBattle != null, intent)
         emitBattle()
         val gen = battleGen
         viewModelScope.launch {
@@ -632,7 +703,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             if (gen != battleGen) return@launch
             advanceAfterFeedback()
         }
-        return true
     }
 
     private fun advanceAfterFeedback() {
@@ -792,7 +862,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             strikeDifficulty = strikeDifficulty,
             strikeOperation = strikeOperation,
             feedbackEpoch = feedbackEpoch,
-            hitStopMs = if (feedback != null) pendingHitStopMs else 0L
+            hitStopMs = if (feedback != null) pendingHitStopMs else 0L,
+            enemyIntent = enemyIntent,
+            heat = heat.level,
+            combo = combo,
+            action = strikeAction
         )
     }
 

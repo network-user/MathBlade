@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="battle_intent_label">Enemy</string>
+    <string name="battle_heat_label">Tempo</string>
+
+    <string name="battle_intent_normal">Normal swing</string>
+    <string name="battle_intent_heavy">Heavy blow</string>
+    <string name="battle_intent_guarded">Guarding</string>
+    <string name="battle_intent_finish">Exposed</string>
+
+    <string name="battle_heat_none">Steady</string>
+    <string name="battle_heat_warm">Warming up</string>
+    <string name="battle_heat_critical">Critical</string>
+    <string name="battle_heat_overheat">Overheated</string>
+
+    <string name="battle_action_label">Action</string>
+    <string name="battle_action_strike">Strike</string>
+    <string name="battle_action_guard">Guard</string>
+    <string name="battle_action_finisher">Finisher</string>
+    <string name="battle_combo_charges">Finisher charges: %1$d of 4</string>
+
+    <string name="battle_action_strike_hint">Full damage. A wrong answer lets the enemy hit you.</string>
+    <string name="battle_action_guard_hint">No damage, but the enemy strike is cancelled: a mistake costs no heart.</string>
+    <string name="battle_action_finisher_hint">Half again more damage, a harder problem, costs two charges.</string>
+
+    <string name="battle_blocked">Blocked</string>
+</resources>

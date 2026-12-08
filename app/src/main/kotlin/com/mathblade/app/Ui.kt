@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -40,6 +39,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/**
+ * Общие элементы экранов. Цвета берутся только из [GameColors]: локальных
+ * Color(0xFF…) здесь нет, иначе палитра снова расползётся по файлам.
+ */
+
 private val CardSurface = GameColors.surface
 private val CardInk = GameColors.ink
 
@@ -68,9 +72,9 @@ fun FullscreenBackground(
             drawRect(
                 Brush.verticalGradient(
                     listOf(
-                        Color(0xB312100C),
-                        Color(0x9912100C),
-                        Color(0xD612100C)
+                        GameColors.background.copy(alpha = 0.70f),
+                        GameColors.background.copy(alpha = 0.60f),
+                        GameColors.background.copy(alpha = 0.84f)
                     )
                 )
             )
@@ -116,18 +120,18 @@ fun FramedImage(
 @Composable
 fun SilhouetteBox(modifier: Modifier = Modifier) {
     Box(
-        modifier = modifier.background(Color(0xFF1E1A14)),
+        modifier = modifier.background(GameColors.surface),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.size(96.dp)) {
             val cx = size.width / 2f
             drawCircle(
-                color = Color(0xFF3A3226),
+                color = GameColors.line,
                 radius = size.width * 0.16f,
                 center = Offset(cx, size.height * 0.22f)
             )
             drawOval(
-                color = Color(0xFF3A3226),
+                color = GameColors.line,
                 topLeft = Offset(cx - size.width * 0.22f, size.height * 0.42f),
                 size = androidx.compose.ui.geometry.Size(size.width * 0.44f, size.height * 0.52f)
             )
@@ -135,29 +139,32 @@ fun SilhouetteBox(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Ряд сердец героя. Оставлен для совместимости со старыми экранами;
+ * боевой HUD использует [HeartTrack] из BattleHud — он рисует сердца путём.
+ */
 @Composable
 fun HeartsRow(lives: Int, maxLives: Int, modifier: Modifier = Modifier) {
-    val heart = stringResource(R.string.heart_symbol)
-    Row(modifier = modifier) {
-        repeat(maxLives) { index ->
+    Row(modifier = modifier, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
+        repeat(maxLives.coerceAtLeast(0)) { index ->
             Text(
-                text = heart,
-                fontSize = 26.sp,
-                color = if (index < lives) Color(0xFFC0392B) else Color(0xFF55504A)
+                text = stringResource(R.string.heart_symbol),
+                fontSize = 24.sp,
+                color = if (index < lives) GameColors.red else GameColors.line
             )
-            Spacer(modifier = Modifier.width(4.dp))
         }
     }
 }
 
+/** Простая полоса здоровья с числом. В бою используется [HpTrack]. */
 @Composable
 fun HpBar(current: Int, max: Int, modifier: Modifier = Modifier) {
     Column(modifier = modifier) {
         LinearProgressIndicator(
             progress = { if (max > 0) current.toFloat() / max.toFloat() else 0f },
             modifier = Modifier.fillMaxWidth().height(10.dp),
-            color = Color(0xFFC0392B),
-            trackColor = Color(0xFF3A3226)
+            color = GameColors.red,
+            trackColor = GameColors.line
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
@@ -175,14 +182,14 @@ fun GoldXpRow(gold: Int, xp: Int, modifier: Modifier = Modifier) {
             text = stringResource(R.string.common_gold, gold),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            color = GameColors.ink
+            color = GameColors.gold
         )
         Spacer(modifier = Modifier.width(16.dp))
         Text(
             text = stringResource(R.string.common_xp, xp),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            color = GameColors.ink
+            color = GameColors.success
         )
     }
 }

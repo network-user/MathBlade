@@ -330,7 +330,7 @@
     <string name="forge_success">Sword tempered! New level: %1$d.</string>
     <string name="forge_failed">Tempering failed. The attempt was cancelled and no gold was spent.</string>
     <string name="forge_cancel">Cancel attempt</string>
-    <string name="forge_school">Sword\'s school: %1</string>
+    <string name="forge_school">Sword\'s school: %1$s</string>
 
     <!-- Hero's chest -->
     <string name="chest_title">Treasure chest</string>
@@ -385,7 +385,8 @@
     <string name="strike_easy">Light</string>
     <string name="strike_medium">Medium</string>
     <string name="strike_hard">Heavy</string>
-    <string name="strike_preview">Base %1$d × school %2$s × sword %3$s ≈ %4$d at normal speed</string>
+    <string name="strike_preview">≈ %1$d at normal speed</string>
+    <string name="strike_weapon">Sword multiplier</string>
     <string name="strike_change">Different strike</string>
     <string name="strike_hint">Pick a power and a school first. The problem appears after you swing.</string>
     <string name="answer_choice_hint">Pick the correct answer</string>

@@ -38,30 +38,36 @@ import kotlin.random.Random
 
 // ---- camera shake ----
 
+/** Потолок амплитуды тряски: сильнее этого экран не ходит. */
+private const val MAX_SHAKE_DP = 20f
+
+/**
+ * Тряска камеры. [shake] принимает амплитуду в dp — ту же величину, что
+ * видно в коде вызова (`shake(6f)` — слабый удар, `shake(10f)` — сильный).
+ *
+ * Раньше параметр назывался strengthDp, но внутри трактовался как trauma
+ * из диапазона 0..1 и зажимался в единицу: любой удар давал одинаковые
+ * 18 dp. Теперь амплитуда задаётся напрямую, затухает экспоненциально и
+ * два подряд удара не складываются в тряску по всему экрану.
+ */
 @Stable
 class CameraShakeController {
-    /** Current shake magnitude in dp; decays every frame while > 0. */
+    /** Текущая амплитуда в dp; затухает каждый кадр, пока > 0. */
     val magnitudeDp = mutableFloatStateOf(0f)
     val offsetX = mutableFloatStateOf(0f)
     val offsetY = mutableFloatStateOf(0f)
 
-    /** Trauma accumulator (0..1) exposed for the UI to observe. */
+    /** Нормированная сила тряски (0..1) — для отладки и предпросмотра. */
     val trauma = mutableFloatStateOf(0f)
 
-    /**
-     * Adds an impulse to the trauma accumulator, capped at 1f. Unlike the
-     * old "stronger wins" contract, overlapping hits extend the shake:
-     * trauma decays over roughly a second, and shake strength scales with
-     * trauma squared so small hits stay subtle.
-     */
-    fun shake(impulse: Float) {
-        if (impulse <= 0f) return
-        trauma.floatValue = (trauma.floatValue + impulse).coerceIn(0f, 1f)
-        magnitudeDp.floatValue = maxOf(magnitudeDp.floatValue, 18f * trauma.floatValue * trauma.floatValue)
+    /** Задаёт амплитуду тряски в dp. Значение больше нуля обязательно. */
+    fun shake(strengthDp: Float) {
+        if (strengthDp <= 0f) return
+        val clamped = strengthDp.coerceAtMost(MAX_SHAKE_DP)
+        // Сильный удар перекрывает слабый, слабый не гасит сильный.
+        magnitudeDp.floatValue = maxOf(magnitudeDp.floatValue, clamped)
+        trauma.floatValue = (magnitudeDp.floatValue / MAX_SHAKE_DP).coerceIn(0f, 1f)
     }
-
-    /** Backwards-compatible alias for the previous named argument style. */
-    fun shake(strengthDp: Float, durationMs: Long = 0L) = shake(impulse = strengthDp)
 
     fun tick(dtSeconds: Float, enabled: Boolean) {
         if (!enabled) {
@@ -71,19 +77,19 @@ class CameraShakeController {
             offsetY.floatValue = 0f
             return
         }
-        if (trauma.floatValue > 0f) {
-            trauma.floatValue = (trauma.floatValue - dtSeconds * 1.2f).coerceAtLeast(0f)
-        }
         val m = magnitudeDp.floatValue
         if (m > 0.05f) {
             offsetX.floatValue = (Random.nextFloat() - 0.5f) * 2f * m
             offsetY.floatValue = (Random.nextFloat() - 0.5f) * 2f * m
-            val decayed = m * (1f - dtSeconds * 6f)
-            magnitudeDp.floatValue = if (decayed > 0f) decayed else 0f
+            // Затухание ~0.2 с: удар чувствуется, но кадр не трясётся полсекунды.
+            val decayed = m * (1f - (dtSeconds * 9f).coerceIn(0f, 1f))
+            magnitudeDp.floatValue = if (decayed > 0.05f) decayed else 0f
+            trauma.floatValue = (magnitudeDp.floatValue / MAX_SHAKE_DP).coerceIn(0f, 1f)
         } else {
             offsetX.floatValue = 0f
             offsetY.floatValue = 0f
             magnitudeDp.floatValue = 0f
+            trauma.floatValue = 0f
         }
     }
 }

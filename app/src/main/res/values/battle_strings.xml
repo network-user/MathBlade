@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Строки тактического слоя боя: телеграф врага, перегрев и выбор действия.
+  Вынесены отдельным файлом, чтобы не трогать основной strings.xml.
+-->
+<resources>
+    <string name="battle_intent_label">Враг</string>
+    <string name="battle_heat_label">Темп</string>
+
+    <string name="battle_intent_normal">Обычный замах</string>
+    <string name="battle_intent_heavy">Тяжёлый удар</string>
+    <string name="battle_intent_guarded">Закрылся</string>
+    <string name="battle_intent_finish">Открылся</string>
+
+    <string name="battle_heat_none">Ровный</string>
+    <string name="battle_heat_warm">Разгон</string>
+    <string name="battle_heat_critical">Критический</string>
+    <string name="battle_heat_overheat">Перегрев</string>
+
+    <string name="battle_action_label">Действие</string>
+    <string name="battle_action_strike">Удар</string>
+    <string name="battle_action_guard">Блок</string>
+    <string name="battle_action_finisher">Приём</string>
+    <string name="battle_combo_charges">Заряды приёма: %1$d из 4</string>
+
+    <string name="battle_action_strike_hint">Полный урон. Удар врага пройдёт, если ответишь неверно.</string>
+    <string name="battle_action_guard_hint">Урона нет, но удар врага гасится: ошибка не стоит сердца.</string>
+    <string name="battle_action_finisher_hint">Урон в полтора раза выше, пример на ступень тяжелее, стоит два заряда.</string>
+
+    <string name="battle_blocked">Блок</string>
+</resources>
