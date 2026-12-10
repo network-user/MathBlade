@@ -35,14 +35,16 @@ internal fun multiplier(percent: Int): String =
     if (percent % 100 == 0) "×${percent / 100}" else "×${percent / 100},${(percent % 100).toString().padStart(2, '0').trimEnd('0')}"
 
 @Composable
-private fun Encounter.nameText() = stringResource(when (this) {
+internal fun Encounter.nameText() = stringResource(when (this) {
     Encounter.WATCHER -> R.string.enemy_1
     Encounter.SENTINEL -> R.string.enemy_2
     Encounter.TITAN -> R.string.enemy_3
+    Encounter.ASTRAL -> R.string.enemy_4
+    Encounter.ARCHIVE -> R.string.enemy_archive
 })
 
 @Composable
-private fun Difficulty.nameText() = stringResource(when (this) {
+internal fun Difficulty.nameText() = stringResource(when (this) {
     Difficulty.PRACTICE -> R.string.practice
     Difficulty.RUNE -> R.string.rune
     Difficulty.MASTER -> R.string.master
@@ -76,25 +78,25 @@ private fun Gear.stat() = stringResource(when (slot) {
 }, multiplier(multiplier))
 
 @Composable
-private fun Kicker(value: String, color: Color = Gold) {
+internal fun Kicker(value: String, color: Color = Gold) {
     Text(value, color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
 }
 
 @Composable
-private fun Heading(value: String, big: Boolean = true) {
+internal fun Heading(value: String, big: Boolean = true) {
     Text(value, color = Ink, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
         fontSize = if (big) 35.sp else 25.sp, lineHeight = if (big) 40.sp else 31.sp)
 }
 
 @Composable
-private fun Action(label: String, modifier: Modifier = Modifier, action: () -> Unit) {
+internal fun Action(label: String, modifier: Modifier = Modifier, action: () -> Unit) {
     Button(onClick = action, modifier = modifier.heightIn(min = 50.dp), shape = key,
         colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = onMint)
     ) { Text(label, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
 }
 
 @Composable
-private fun Back(action: () -> Unit) {
+internal fun Back(action: () -> Unit) {
     val label = stringResource(R.string.back_label)
     OutlinedButton(onClick = action, modifier = Modifier.size(48.dp).semantics { contentDescription = label },
         contentPadding = PaddingValues(0.dp), border = BorderStroke(1.dp, Stroke), shape = key
@@ -102,82 +104,9 @@ private fun Back(action: () -> Unit) {
 }
 
 @Composable
-private fun Bar(value: Float, color: Color, modifier: Modifier = Modifier) {
+internal fun Bar(value: Float, color: Color, modifier: Modifier = Modifier) {
     LinearProgressIndicator(progress = { value.coerceIn(0f, 1f) }, color = color, trackColor = Stroke,
         modifier = modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(8.dp)))
-}
-
-@Composable
-internal fun Camp(
-    modifier: Modifier, career: Career, gear: Loadout, difficulty: Difficulty, enemy: Encounter,
-    onDifficulty: (Difficulty) -> Unit, onEnemy: (Encounter) -> Unit, onGear: () -> Unit, onFight: () -> Unit
-) {
-    Column(modifier.fillMaxHeight().padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Column(Modifier.weight(1f, fill = true).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(11.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Kicker(stringResource(R.string.brand))
-                    Heading(stringResource(R.string.camp))
-                }
-                Column(Modifier.widthIn(min = 92.dp, max = 116.dp)) {
-                    Kicker(stringResource(R.string.level, career.level), Mint)
-                    Text(stringResource(R.string.level_xp, career.levelProgress, XP_PER_LEVEL), color = Muted, fontSize = 12.sp)
-                    Spacer(Modifier.height(5.dp))
-                    Bar(career.levelProgress.toFloat() / XP_PER_LEVEL, Mint)
-                }
-            }
-            World(Modifier.fillMaxWidth().aspectRatio(2.08f), 1, { 0f }, success = true, defeated = false,
-                gear = gear, enemy = enemy, portrait = true)
-            OutlinedButton(onClick = onGear, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                border = BorderStroke(1.dp, Stroke), shape = key) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.armory), fontWeight = FontWeight.Bold, color = Ink)
-                    Text(stringResource(R.string.gear_summary, multiplier(gear.weapon.multiplier), multiplier(gear.armor.multiplier), multiplier(gear.charm.multiplier)),
-                        fontSize = 12.sp, color = Muted)
-                }
-                Text("›", fontSize = 24.sp, color = Mint)
-            }
-            Kicker(stringResource(R.string.pick_difficulty))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Difficulty.entries.forEach { option ->
-                    val chosen = option == difficulty
-                    OutlinedButton(
-                        onClick = { onDifficulty(option) },
-                        modifier = Modifier.weight(1f).heightIn(min = 58.dp),
-                        shape = key, border = BorderStroke(1.dp, if (chosen) Mint else Stroke),
-                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 5.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(containerColor = if (chosen) Color(0xFF1E373C) else Panel)
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(option.nameText(), color = if (chosen) Mint else Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            Text(multiplier(option.power), color = if (chosen) Mint else Muted, fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
-            Text(stringResource(when (difficulty) {
-                Difficulty.PRACTICE -> R.string.practice_hint
-                Difficulty.RUNE -> R.string.rune_hint
-                Difficulty.MASTER -> R.string.master_hint
-            }), fontSize = 13.sp, color = Muted)
-            Kicker(stringResource(R.string.pick_enemy))
-            Encounter.entries.forEach { option ->
-                val allowed = career.canFight(option)
-                val chosen = option == enemy
-                OutlinedButton(onClick = { onEnemy(option) }, enabled = allowed,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = key,
-                    border = BorderStroke(1.dp, if (chosen) Mint else Stroke),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)) {
-                    Text(option.nameText(), Modifier.weight(1f), color = if (allowed) Ink else Muted)
-                    Text(if (allowed) stringResource(R.string.health, option.maxHp) else stringResource(R.string.locked), fontSize = 12.sp,
-                        color = if (chosen) Mint else Muted)
-                }
-            }
-        }
-        Spacer(Modifier.height(9.dp))
-        Action(stringResource(R.string.fight), Modifier.fillMaxWidth(), onFight)
-    }
 }
 
 @Composable
@@ -245,8 +174,8 @@ internal fun Battle(
             Text(stringResource(R.string.your_health, current.hp), color = if (current.hp > 14) Mint else Ember,
                 fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
-        val enemyHealth = stringResource(R.string.enemy_health, current.bossHp, duel.enemy.maxHp)
-        Bar(current.bossHp.toFloat() / duel.enemy.maxHp, if (current.phase == 3) Ember else Gold,
+        val enemyHealth = stringResource(R.string.enemy_health, current.bossHp, duel.hpCap)
+        Bar(current.bossHp.toFloat() / duel.hpCap, if (current.phase == 3) Ember else Gold,
             Modifier.semantics { contentDescription = enemyHealth })
         World(Modifier.fillMaxWidth().aspectRatio(2.08f), current.phase, flash, hit?.correct != false,
             current.bossHp == 0, gear = duel.loadout, enemy = duel.enemy)
@@ -273,7 +202,7 @@ internal fun Battle(
             Text(hitMessage, color = if (hit?.correct == false) Ember else if (hit != null) Mint else Muted,
                 fontSize = 13.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             if (hit?.correct == false) {
-                Text(stringResource(R.string.correct_answer, hit.answer), fontSize = 15.sp, color = Ink, fontWeight = FontWeight.Bold)
+                Text(duel.problem().workedExample(), fontSize = 15.sp, color = Ink, fontWeight = FontWeight.Bold)
             }
         }
         if (hit != null && (!hit.correct || current.isOver)) {
@@ -285,7 +214,7 @@ internal fun Battle(
 }
 
 @Composable
-private fun NumberPad(enabled: Boolean, hasInput: Boolean, digit: (String) -> Unit, erase: () -> Unit, submit: () -> Unit) {
+internal fun NumberPad(enabled: Boolean, hasInput: Boolean, digit: (String) -> Unit, erase: () -> Unit, submit: () -> Unit) {
     val eraseLabel = stringResource(R.string.erase)
     val submitLabel = stringResource(R.string.submit)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -315,7 +244,7 @@ private fun NumberPad(enabled: Boolean, hasInput: Boolean, digit: (String) -> Un
 }
 
 @Composable
-internal fun Results(modifier: Modifier, duel: Duel, career: Career, gained: Int, toCamp: () -> Unit, again: () -> Unit) {
+internal fun Results(modifier: Modifier, duel: Duel, career: Career, gained: Int, path: StudyProgress, toCamp: () -> Unit, again: () -> Unit) {
     val won = duel.bossHp == 0
     Column(modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp, Alignment.CenterVertically)) {
@@ -325,12 +254,16 @@ internal fun Results(modifier: Modifier, duel: Duel, career: Career, gained: Int
         if (won) {
             Heading(stringResource(R.string.xp_reward, gained), big = false)
             Kicker(stringResource(R.string.level, career.level))
-            Text(stringResource(R.string.camp_reward), color = Muted)
+            Text(when {
+                !path.endless -> stringResource(R.string.unlock_topic, path.currentTopic.label())
+                duel.enemy == Encounter.ARCHIVE -> stringResource(R.string.next_wave)
+                else -> stringResource(R.string.unlock_endless)
+            }, color = Mint)
         } else {
             Text(stringResource(R.string.lost_description), color = Muted)
         }
         Text(stringResource(R.string.summary_turns, duel.turn), color = Muted)
-        Action(stringResource(if (won) R.string.to_camp else R.string.replay), Modifier.fillMaxWidth(), if (won) toCamp else again)
+        Action(stringResource(if (won) R.string.post_boss_practice else R.string.replay), Modifier.fillMaxWidth(), if (won) toCamp else again)
         if (!won) TextButton(onClick = toCamp, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.to_camp)) }
     }
 }

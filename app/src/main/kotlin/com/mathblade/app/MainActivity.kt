@@ -22,8 +22,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.mathblade.R
 import com.mathblade.core.*
 import kotlinx.coroutines.delay
 import kotlin.random.Random
@@ -48,53 +51,77 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class CareerState(val career: Career, val gear: Loadout, val difficulty: Difficulty, val enemy: Encounter) {
+private data class Learner(
+    val career: Career,
+    val gear: Loadout,
+    val path: StudyProgress,
+    val placed: Boolean,
+) {
     companion object {
-        fun read(prefs: SharedPreferences): CareerState {
+        fun read(prefs: SharedPreferences): Learner {
             val career = Career(prefs.getInt("xp", 0).coerceIn(0, 999_999), prefs.getInt("cleared", 0).coerceIn(0, 3))
             val gear = Slot.entries.fold(Loadout()) { set, slot ->
                 val part = Gear.entries.firstOrNull { it.name == prefs.getString(slot.name, "") && it.slot == slot }
                 if (part != null) set.equip(part, career.level) else set
             }
-            return CareerState(
-                career, gear,
-                Difficulty.entries.firstOrNull { it.name == prefs.getString("difficulty", "") } ?: Difficulty.RUNE,
-                Encounter.entries.firstOrNull { it.name == prefs.getString("enemy", "") && career.canFight(it) } ?: Encounter.WATCHER
+            val path = StudyProgress(
+                chapter = prefs.getInt("study_chapter", 0).coerceIn(0, Topic.entries.size),
+                skill = Topic.entries.map { prefs.getInt("study_" + it.name, 0).coerceIn(0, MAX_SKILL) },
+                practiced = prefs.getBoolean("study_ready", false),
+                expedition = prefs.getInt("study_expedition", 0).coerceAtLeast(0),
             )
+            return Learner(career, gear, path, prefs.getBoolean("study_placed", false))
         }
     }
 
     fun save(prefs: SharedPreferences) {
-        prefs.edit().putInt("xp", career.xp).putInt("cleared", career.cleared)
-            .putString("difficulty", difficulty.name).putString("enemy", enemy.name).apply {
+        prefs.edit().putInt("xp", career.xp)
+            .putInt("study_chapter", path.chapter).putBoolean("study_ready", path.practiced)
+            .putInt("study_expedition", path.expedition).putBoolean("study_placed", placed).apply {
+                for (topic in Topic.entries) putInt("study_" + topic.name, path.skill[topic.ordinal])
                 for (slot in Slot.entries) putString(slot.name, gear[slot].name)
             }.apply()
     }
+
+    fun award(amount: Int) = copy(career = career.copy(xp = (career.xp + amount).coerceAtMost(999_999)))
 }
 
-/** Counts only foreground play and samples the same monotonic clock at submit and on tick. */
+private enum class Page { ATLAS, BATTLE, RESULT, ARMORY, CHALLENGE, PLACEMENT, PRACTICE, PRACTICE_REPORT, INTRO, PLACED }
+
 private class TurnClock(private val lifecycle: Lifecycle) {
     private var runningSince: Long? = null
-
     fun start() {
         runningSince = if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) SystemClock.elapsedRealtime() else null
     }
-
     fun elapsed(): Long = runningSince?.let { (SystemClock.elapsedRealtime() - it).coerceAtLeast(0L) } ?: 0L
-
     fun pause(): Long = elapsed().also { runningSince = null }
 }
 
 @Composable
 private fun MathBlade(prefs: SharedPreferences, lifecycle: Lifecycle) {
-    var profile by remember { mutableStateOf(CareerState.read(prefs)) }
-    var screen by rememberSaveable { mutableIntStateOf(0) } // camp, fight, result, gear
+    var profile by remember { mutableStateOf(Learner.read(prefs)) }
+    var pageIndex by rememberSaveable { mutableIntStateOf(if (profile.placed) Page.ATLAS.ordinal else Page.INTRO.ordinal) }
+    val page = Page.entries[pageIndex]
+    fun open(value: Page) { pageIndex = value.ordinal }
+
+    var self by rememberSaveable { mutableIntStateOf(0) }
+    var diagnostics by rememberSaveable { mutableStateOf("") }
+    var drillSeed by rememberSaveable { mutableIntStateOf(0) }
+    var drillIndex by rememberSaveable { mutableIntStateOf(0) }
+    var drillPassed by rememberSaveable { mutableIntStateOf(0) }
+    var drillFeedback by rememberSaveable { mutableIntStateOf(-1) }
+    var input by rememberSaveable { mutableStateOf("") }
+
+    var difficultySlot by rememberSaveable { mutableIntStateOf(Difficulty.PRACTICE.ordinal) }
+    var battleStage by rememberSaveable { mutableIntStateOf(0) }
+    var battleWave by rememberSaveable { mutableIntStateOf(0) }
+    var battleBand by rememberSaveable { mutableIntStateOf(0) }
+    var battleHp by rememberSaveable { mutableIntStateOf(Encounter.WATCHER.maxHp) }
     var seed by rememberSaveable { mutableIntStateOf(0) }
     var turn by rememberSaveable { mutableIntStateOf(0) }
     var hp by rememberSaveable { mutableIntStateOf(PLAYER_MAX_HP) }
     var bossHp by rememberSaveable { mutableIntStateOf(Encounter.WATCHER.maxHp) }
     var streak by rememberSaveable { mutableIntStateOf(0) }
-    var typed by rememberSaveable { mutableStateOf("") }
     var submitted by rememberSaveable { mutableIntStateOf(-1) }
     var submittedMs by rememberSaveable { mutableLongStateOf(0L) }
     var carriedMs by rememberSaveable { mutableLongStateOf(0L) }
@@ -102,41 +129,77 @@ private fun MathBlade(prefs: SharedPreferences, lifecycle: Lifecycle) {
     var gained by rememberSaveable { mutableIntStateOf(0) }
     var lastDamage by rememberSaveable { mutableIntStateOf(0) }
 
-    val duel = Duel(seed, profile.difficulty, profile.enemy, profile.gear, turn, hp, bossHp, streak)
-    val hit = if (screen == 1 && submitted != -1) duel.answer(submitted.takeIf { it >= 0 }, submittedMs) else null
+    val subject = Topic.entries.getOrNull(battleStage)
+    val enemy = subject?.boss ?: Encounter.ARCHIVE
+    val duel = Duel(seed, Difficulty.entries[difficultySlot], enemy, profile.gear, turn, hp, bossHp, streak,
+        subject, battleBand, battleWave, battleHp)
+    val hit = if (page == Page.BATTLE && submitted != -1) duel.answer(submitted.takeIf { it >= 0 }, submittedMs) else null
     val current = hit?.next ?: duel
     val flash = remember { Animatable(0f) }
     val clock = remember(lifecycle) { TurnClock(lifecycle) }
-    fun save(update: CareerState) {
+
+    fun save(update: Learner) {
         profile = update
         update.save(prefs)
     }
+    fun acceptPlacement(entered: Int?) {
+        if (diagnostics.length >= PLACEMENT_SIZE) return
+        val rank = SelfLevel.entries[self]
+        val p = diagnosticQuestion(diagnostics.length, rank)
+        diagnostics += if (entered == p.result) "1" else "0"
+        input = ""
+        if (diagnostics.length == PLACEMENT_SIZE) {
+            save(profile.copy(placed = true, path = StudyProgress.place(diagnostics.map { it == '1' }, rank)))
+            open(Page.PLACED)
+        }
+    }
+    fun startPractice() {
+        drillSeed = Random.nextInt()
+        drillIndex = 0
+        drillPassed = 0
+        drillFeedback = -1
+        input = ""
+        open(Page.PRACTICE)
+    }
+    fun toAtlas() {
+        clock.pause()
+        submitted = -1
+        input = ""
+        open(if (profile.placed) Page.ATLAS else Page.INTRO)
+    }
+    fun chooseChallenge() {
+        if (profile.path.practiced) open(Page.CHALLENGE) else startPractice()
+    }
     fun clearAnswer() {
-        typed = ""
+        input = ""
         submitted = -1
         submittedMs = 0L
         carriedMs = 0L
         displayMs = 0L
         clock.start()
     }
-    fun toCamp() {
-        clock.pause()
-        submitted = -1
-        screen = 0
-    }
-    fun start() {
+    fun start(difficulty: Difficulty) {
+        if (!profile.path.practiced || difficulty == Difficulty.MASTER && profile.path.chapter == 0) return
+        difficultySlot = difficulty.ordinal
+        val path = profile.path
+        battleStage = path.chapter
+        battleWave = path.expedition
+        battleBand = if (path.endless) maxOf(path.skill.average().toInt() / 12, path.expedition.coerceAtMost(25) / 2)
+            else path.skill[path.currentTopic.ordinal] / 12
+        val foe = if (path.endless) Encounter.ARCHIVE else path.currentTopic.boss
+        battleHp = foe.maxHp + if (path.endless) 3 * path.expedition.coerceAtMost(16) else 0
         seed = Random.nextInt()
         turn = 0
         hp = PLAYER_MAX_HP
-        bossHp = profile.enemy.maxHp
+        bossHp = battleHp
         streak = 0
         gained = 0
         lastDamage = 0
         clearAnswer()
-        screen = 1
+        open(Page.BATTLE)
     }
     fun submit(value: Int?) {
-        if (screen != 1 || submitted != -1 || duel.isOver) return
+        if (page != Page.BATTLE || submitted != -1 || duel.isOver) return
         val elapsed = carriedMs + clock.pause()
         val expired = duel.limitMs > 0 && elapsed >= duel.limitMs
         if (value == null && !expired) return
@@ -152,19 +215,20 @@ private fun MathBlade(prefs: SharedPreferences, lifecycle: Lifecycle) {
         streak = next.streak
         lastDamage = shot.dealt
         clearAnswer()
-        if (next.isOver) {
-            if (next.bossHp == 0) {
-                val new = profile.career.complete(profile.enemy, profile.difficulty)
-                gained = new.xp - profile.career.xp
-                save(profile.copy(career = new))
-            }
-            screen = 2
+        var update = profile
+        duel.lessonTopic()?.let { update = update.copy(path = update.path.record(it, shot.correct, battleBand + duel.difficulty.ordinal)) }
+        if (next.isOver && next.bossHp == 0) {
+            val won = update.copy(path = update.path.completeBoss()).award(duel.enemy.baseXp * duel.difficulty.reward / 100)
+            gained = won.career.xp - update.career.xp
+            update = won
         }
+        save(update)
+        if (next.isOver) open(Page.RESULT)
     }
 
     DisposableEffect(clock) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (screen == 1 && submitted == -1) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (pageIndex == Page.BATTLE.ordinal && submitted == -1) {
                 if (event == Lifecycle.Event.ON_PAUSE) carriedMs += clock.pause()
                 if (event == Lifecycle.Event.ON_RESUME) clock.start()
             }
@@ -172,8 +236,8 @@ private fun MathBlade(prefs: SharedPreferences, lifecycle: Lifecycle) {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(screen, turn, submitted) {
-        if (screen == 1 && submitted == -1) {
+    LaunchedEffect(page, turn, submitted) {
+        if (page == Page.BATTLE && submitted == -1) {
             while (true) {
                 displayMs = carriedMs + clock.elapsed()
                 if (duel.limitMs > 0 && displayMs >= duel.limitMs) {
@@ -184,35 +248,66 @@ private fun MathBlade(prefs: SharedPreferences, lifecycle: Lifecycle) {
             }
         }
     }
-    LaunchedEffect(screen, turn, submitted) {
+    LaunchedEffect(page, turn, submitted) {
         flash.snapTo(0f)
-        if (screen == 1 && submitted != -1) {
+        if (page == Page.BATTLE && submitted != -1) {
             flash.snapTo(1f)
-            flash.animateTo(0f, tween(340))
+            flash.animateTo(0f, tween(405))
             if (hit?.correct == true && !hit.next.isOver) {
-                delay(360)
+                delay(430)
                 advance()
             }
         }
     }
 
-    BackHandler(screen != 0) { toCamp() }
+    BackHandler(page != Page.ATLAS && page != Page.INTRO) { toAtlas() }
     MaterialTheme(colorScheme = darkColorScheme(primary = Mint, background = Night, onBackground = Ink)) {
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF151D30), Night, Color(0xFF0D0E17))))) {
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1B233A), Night, Color(0xFF0D0E17))))) {
             Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
                 val width = Modifier.widthIn(max = 510.dp).fillMaxWidth()
-                when (screen) {
-                    0 -> Camp(width, profile.career, profile.gear, profile.difficulty, profile.enemy,
-                        onDifficulty = { save(profile.copy(difficulty = it)) },
-                        onEnemy = { if (profile.career.canFight(it)) save(profile.copy(enemy = it)) },
-                        onGear = { screen = 3 }, onFight = ::start)
-                    2 -> Results(width, duel, profile.career, gained, ::toCamp, ::start)
-                    3 -> Armory(width, profile.career, profile.gear, onBack = ::toCamp,
-                        equip = { save(profile.copy(gear = profile.gear.equip(it, profile.career.level))) })
-                    else -> Battle(width, duel, current, hit, { flash.value }, typed, displayMs, lastDamage,
-                        digit = { if (submitted == -1 && typed.length < 3) typed += it },
-                        erase = { if (submitted == -1) typed = typed.dropLast(1) },
-                        submit = { typed.toIntOrNull()?.let { submit(it) } }, advance = ::advance, toCamp = ::toCamp)
+                val digit: (String) -> Unit = { if (input.length < 5) input += it }
+                val erase: () -> Unit = { input = input.dropLast(1) }
+                when (page) {
+                    Page.INTRO -> PlacementStart(width) {
+                        self = it.ordinal; input = ""; diagnostics = ""; open(Page.PLACEMENT)
+                    }
+                    Page.PLACEMENT -> {
+                        val index = diagnostics.length.coerceAtMost(PLACEMENT_SIZE - 1)
+                        TaskScreen(width, stringResource(R.string.placement_task), stringResource(R.string.placement_no_penalty),
+                            diagnosticQuestion(index, SelfLevel.entries[self]), input, index, PLACEMENT_SIZE,
+                            null, digit, erase, { input.toIntOrNull()?.let { acceptPlacement(it) } }, { acceptPlacement(null) }, {})
+                    }
+                    Page.PLACED -> PlacementResult(width, profile.path, ::startPractice, ::toAtlas)
+                    Page.ATLAS -> Atlas(width, profile.career, profile.gear, profile.path, ::startPractice, ::chooseChallenge, { open(Page.ARMORY) })
+                    Page.ARMORY -> Armory(width, profile.career, profile.gear, ::toAtlas) {
+                        save(profile.copy(gear = profile.gear.equip(it, profile.career.level)))
+                    }
+                    Page.PRACTICE -> {
+                        val topic = profile.path.practiceTopic(drillIndex)
+                        val band = profile.path.skill[topic.ordinal] / 12
+                        val problem = studyProblem(topic, band, drillSeed, drillIndex)
+                        TaskScreen(width, topic.label(), topic.lessonHint(), problem, input, drillIndex,
+                            PRACTICE_SIZE, if (drillFeedback == -1) null else drillFeedback == 1, digit, erase,
+                            { input.toIntOrNull()?.let { drillFeedback = if (it == problem.result) 1 else 0 } }) {
+                            val correct = drillFeedback == 1
+                            if (correct) drillPassed++
+                            val progress = profile.path.record(topic, correct, band)
+                            if (drillIndex + 1 == PRACTICE_SIZE) {
+                                save(profile.copy(path = if (drillPassed >= 2) progress.completePractice() else progress).award(drillPassed * 2))
+                                open(Page.PRACTICE_REPORT)
+                            } else {
+                                save(profile.copy(path = progress))
+                                drillIndex++; drillFeedback = -1; input = ""
+                            }
+                        }
+                    }
+                    Page.PRACTICE_REPORT -> PracticeReport(width, profile.path, drillPassed, ::chooseChallenge, ::startPractice, ::toAtlas)
+                    Page.CHALLENGE -> ChallengeSelect(width, profile.path, ::toAtlas, ::start)
+                    Page.RESULT -> Results(width, duel, profile.career, gained, profile.path,
+                        toCamp = { if (duel.bossHp == 0) startPractice() else toAtlas() }, again = ::chooseChallenge)
+                    Page.BATTLE -> Battle(width, duel, current, hit, { flash.value }, input, displayMs, lastDamage,
+                        { if (submitted == -1) digit(it) }, { if (submitted == -1) erase() },
+                        { input.toIntOrNull()?.let { submit(it) } }, ::advance, ::toAtlas)
                 }
             }
         }

@@ -11,6 +11,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--adb", default="adb")
 parser.add_argument("--device", default="emulator-5554")
 parser.add_argument("--output", type=Path, required=True)
+parser.add_argument("--continue-to-expedition", action="store_true")
 args = parser.parse_args()
 if not args.device.startswith("emulator-"):
     parser.error("Use an emulator, not a physical phone")
@@ -58,19 +59,26 @@ def taps(items, *labels):
     adb("shell", commands)
 
 
+SNAP = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
+
+
 def calc(items):
-    question = next(label for label in items if label.endswith(" ="))
-    a, op, b = question.split()[:3]
+    q = next(label for label in items if label.endswith(" ="))
+    expr = q[:-2]
+    bits = expr.split()
+    if len(bits) == 1:
+        powers = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+        i = next(i for i, c in enumerate(expr) if c in powers)
+        return int(expr[:i]) ** int(expr[i:].translate(SNAP))
+    a, op, b = bits
     x, y = int(a), int(b)
-    value = x+y if op == "+" else x-y if op == "−" else x*y if op == "×" else x//y
-    return value
+    return x+y if op == "+" else x-y if op == "−" else x*y if op == "×" else x//y
 
 
 def enter(items, value, exercise_erase=False):
-    for_submit = items.copy()
     if exercise_erase:
         taps(items, "9", "Стереть цифру")
-    taps(for_submit, *str(value), "Подтвердить ответ")
+    taps(items, *str(value), "Подтвердить ответ")
 
 
 def restart():
@@ -78,71 +86,106 @@ def restart():
     adb("shell", "am", "start", "-W", "-n", "com.mathblade/com.mathblade.app.MainActivity")
 
 
+def continue_journey(items):
+    assert "Карта знаний" in items, items
+    snapshot("09-new-art-atlas")
+    for topic, boss, unlock in (
+        ("Деление", "Пепельный титан", "Открыта тема: Степени"),
+        ("Степени", "Архонт Степеней", "Открыта бесконечная экспедиция"),
+        ("Экспедиция 1", "Страж Архива", "Следующая волна доступна"),
+    ):
+        assert topic in items, items
+        taps(items, "Начать тренировку")
+        for i in range(3):
+            s = screen()
+            enter(s, calc(s))
+            s = screen()
+            assert "Верно" in s, s
+            taps(s, "Результат тренировки" if i == 2 else "Следующая руна")
+        s = screen()
+        taps(s, "Вызвать босса")
+        s = screen()
+        taps(s, "Испытание")
+        s = screen()
+        assert boss in s, s
+        snapshot("boss-" + {"Деление":"division", "Степени":"powers", "Экспедиция 1":"archive"}[topic])
+        for i in range(12):
+            enter(s, calc(s))
+            s = screen()
+            if "Итог битвы" in s:
+                taps(s, "Итог битвы")
+                break
+        else:
+            raise AssertionError("Boss did not finish in twelve successful answers")
+        s = screen()
+        assert unlock in s, s
+        adb("shell", "input keyevent KEYCODE_BACK")
+        items = screen()
+    assert "Экспедиция 2" in items, items
+    snapshot("10-expedition-2")
+    print("PASS: new arena, division boss, powers boss, guided practice, endless wave and next expedition")
+
+
+if args.continue_to_expedition:
+    restart()
+    continue_journey(screen())
+    raise SystemExit(0)
+
 restart()
 s = screen()
-assert all(n in s for n in ("Лагерь", "Разминка", "Испытание", "Мастер")), s
-taps(s, "Разминка")
-s = screen()
-assert "Сложение и вычитание. Без таймера." in s, s
-snapshot("01-camp")
-taps(s, "Испытание")
-s = screen()
-taps(s, "Рунный страж", "В бой")
-s = screen()
-assert any(x.startswith("Осталось ") for x in s), s
-snapshot("02-first-rune")
-n = calc(s)
-enter(s, n+1, exercise_erase=True)
-s = screen()
-assert f"Верный ответ: {n}" in s, s
-snapshot("03-counterattack")
-taps(s, "Следующая руна")
+if "С чего начнём?" not in s:
+    raise AssertionError("This first-journey test requires an emulator profile that has not taken placement")
+snapshot("01-placement")
+taps(s, "Начинаю с основ")
+for i in range(8):
+    s = screen()
+    if i < 2:
+        enter(s, calc(s), exercise_erase=(i == 0))
+    else:
+        taps(s, "Пропустить пример")
 
 s = screen()
-seen_streak = False
-for i in range(9):
+assert "Начнём: Умножение" in s, s
+snapshot("02-placement-result")
+taps(s, "К маршруту")
+s = screen()
+assert "Карта знаний" in s and "Начать тренировку" in s, s
+snapshot("03-atlas")
+taps(s, "Начать тренировку")
+for i in range(3):
+    s = screen()
     enter(s, calc(s))
     s = screen()
-    if any(x.startswith("СЕРИЯ ") for x in s):
-        seen_streak = True
+    assert "Верно" in s, s
+    if i == 0:
+        snapshot("04-worked-solution")
+    taps(s, "Результат тренировки" if i == 2 else "Следующая руна")
+s = screen()
+assert "3 из 3 верно" in s, s
+taps(s, "Вызвать босса")
+s = screen()
+assert "Выбери сложность этого боя." in next(t for t in s if t.startswith("Выбери сложность")), s
+snapshot("05-boss-difficulty")
+taps(s, "Испытание")
+s = screen()
+assert "Багровый дозорный" in s, s
+snapshot("06-boss")
+for i in range(12):
+    enter(s, calc(s))
+    s = screen()
     if "Итог битвы" in s:
-        snapshot("04-final-hit")
         taps(s, "Итог битвы")
         break
 else:
-    raise AssertionError("Enemy survived nine correct answers")
-
+    raise AssertionError("Boss did not finish in twelve successful answers")
 s = screen()
-assert "Руны покорились" in s and "+24 XP" in s and seen_streak, s
-snapshot("05-victory")
-taps(s, "В лагерь")
+assert "Открыта тема: Деление" in s, s
+snapshot("07-topic-unlocked")
+taps(s, "К новой тренировке")
 s = screen()
-assert any(x.startswith("УРОВЕНЬ ") and x != "УРОВЕНЬ 1" for x in s), s
-taps(s, "Снаряжение")
-s = screen()
-snapshot("06-gear-before")
-taps(s, "Стальной клинок")
-s = screen()
-assert "×1,25 к урону удара" in s, s
-if "Кольчуга следопыта" not in s:
-    adb("shell", "input", "swipe", "850", "1730", "850", "1120", "350")
-    s = screen()
-taps(s, "Кольчуга следопыта")
-s = screen()
-taps(s, "В лагерь")
-s = screen()
-assert any("Урон ×1,25 · ответный ×0,8" in x for x in s), s
-snapshot("07-gear-after")
+assert "Деление" in s and calc(s) > 0, s
+snapshot("08-next-training")
 restart()
 s = screen()
-assert any("Урон ×1,25 · ответный ×0,8" in x for x in s), s
-assert "Багровый дозорный" in s, s
-taps(s, "Багровый дозорный", "Мастер", "В бой")
-s = screen()
-assert "Багровый дозорный" in s and "Мастер ×1,75" in s, s
-snapshot("08-master")
-sleep(19)
-s = screen()
-assert any(x.startswith("Время вышло") for x in s), s
-snapshot("09-timeout")
-print("PASS: custom keypad, erase, untimed/timed modes, wrong answer, victory, XP, gear equip/persistence, new enemy and timeout")
+assert "Карта знаний" in s and "3  Деление" in s, s
+print("PASS: first-run self-rating/placement, personalized training and worked feedback, boss difficulty, topic unlock and persisted route")

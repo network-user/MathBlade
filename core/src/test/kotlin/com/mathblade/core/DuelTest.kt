@@ -6,7 +6,7 @@ import org.junit.Test
 class DuelTest {
     @Test fun proceduralTasksAreValidAndSupportAllOperations() {
         val operations = mutableSetOf<Operator>()
-        for (difficulty in Difficulty.entries) for (enemy in Encounter.entries) for (seed in -20..20) {
+        for (difficulty in Difficulty.entries) for (enemy in Encounter.entries.filterNot { it == Encounter.ARCHIVE }) for (seed in -20..20) {
             val questions = (0..20).map { Duel(seed, difficulty, enemy, turn = it).problem() }
             for (p in questions) {
                 operations += p.op
@@ -14,7 +14,7 @@ class DuelTest {
                 assertTrue(p.result in 1..999)
             }
         }
-        assertEquals(Operator.entries.toSet(), operations)
+        assertEquals(Operator.entries.filterNot { it == Operator.POW }.toSet(), operations)
     }
 
     @Test fun newSeedsVaryEvenTheFirstRune() {

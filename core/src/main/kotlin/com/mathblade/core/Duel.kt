@@ -49,7 +49,7 @@ data class Loadout(
 }
 
 enum class Encounter(val maxHp: Int, val counter: Int, val baseXp: Int) {
-    WATCHER(78, 10, 18), SENTINEL(120, 12, 24), TITAN(172, 14, 33)
+    WATCHER(78, 10, 18), SENTINEL(120, 12, 24), TITAN(120, 14, 33), ASTRAL(132, 15, 42), ARCHIVE(116, 14, 28)
 }
 
 data class Career(val xp: Int = 0, val cleared: Int = 0) {
@@ -68,7 +68,7 @@ data class Career(val xp: Int = 0, val cleared: Int = 0) {
 }
 
 enum class Operator(val symbol: String) {
-    ADD("+"), SUBTRACT("−"), MULTIPLY("×"), DIVIDE("÷")
+    ADD("+"), SUBTRACT("−"), MULTIPLY("×"), DIVIDE("÷"), POW("^")
 }
 
 data class Problem(val left: Int, val right: Int, val op: Operator) {
@@ -77,8 +77,9 @@ data class Problem(val left: Int, val right: Int, val op: Operator) {
         Operator.SUBTRACT -> left - right
         Operator.MULTIPLY -> left * right
         Operator.DIVIDE -> left / right
+        Operator.POW -> (1..right).fold(1) { power, _ -> power * left }
     }
-    val expression: String get() = "$left ${op.symbol} $right"
+    val expression: String get() = if (op == Operator.POW) "$left${"⁰¹²³⁴⁵⁶⁷⁸⁹"[right]}" else "$left ${op.symbol} $right"
 }
 
 data class Duel(
@@ -90,12 +91,24 @@ data class Duel(
     val hp: Int = PLAYER_MAX_HP,
     val bossHp: Int = enemy.maxHp,
     val streak: Int = 0,
+    val topic: Topic? = null,
+    val topicBand: Int = 0,
+    val expedition: Int = 0,
+    val hpCap: Int = enemy.maxHp,
 ) {
-    val phase: Int get() = if (bossHp * 3 > enemy.maxHp * 2) 1 else if (bossHp * 3 > enemy.maxHp) 2 else 3
+    val phase: Int get() = if (bossHp * 3 > hpCap * 2) 1 else if (bossHp * 3 > hpCap) 2 else 3
     val isOver: Boolean get() = bossHp == 0 || hp == 0
     val limitMs: Long get() = difficulty.seconds * 1000L * loadout.charm.multiplier / 100L
 
-    fun problem(): Problem = makeProblem(turn).let { candidate ->
+    fun lessonTopic(): Topic? = if (enemy == Encounter.ARCHIVE)
+        Topic.entries[((turn.toLong() + expedition) % Topic.entries.size).toInt()] else topic
+
+    fun problem(): Problem {
+        val subject = lessonTopic() ?: return legacyProblem()
+        return studyProblem(subject, topicBand + difficulty.ordinal + if (turn >= 3) 1 else 0, seed, turn)
+    }
+
+    private fun legacyProblem(): Problem = makeProblem(turn).let { candidate ->
         if (turn > 0 && candidate == makeProblem(turn - 1)) makeProblem(turn, salt = 49) else candidate
     }
 
@@ -125,6 +138,7 @@ data class Duel(
                 val divisor = rng.nextInt(3, 10)
                 Problem(divisor * rng.nextInt(3, 14 + enemy.ordinal * 4), divisor, op)
             }
+            Operator.POW -> error("Legacy duel does not generate powers")
         }
     }
 

@@ -67,4 +67,65 @@
     <string name="summary_turns">Ходов: %1$d</string>
     <string name="to_camp">В лагерь</string>
     <string name="replay">Попробовать ещё раз</string>
+    <string name="new_journey">МАТЕМАТИКА  /  ТВОЙ МАРШРУТ</string>
+    <string name="placement_title">С чего начнём?</string>
+    <string name="placement_intro">Выбери, как ты сейчас себя оцениваешь. Затем реши восемь коротких задач: по ответам подберём первую главу.</string>
+    <string name="placement_no_penalty">Без таймера и штрафов. Незнакомый пример можно пропустить.</string>
+    <string name="self_beginning">Начинаю с основ</string>
+    <string name="self_confident">Считаю уверенно</string>
+    <string name="self_challenge">Хочу посложнее</string>
+    <string name="placement_task">Проверка уровня</string>
+    <string name="skip_question">Пропустить пример</string>
+    <string name="task_progress">ПРИМЕР %1$d ИЗ %2$d</string>
+    <string name="journey_ready">МАРШРУТ ГОТОВ</string>
+    <string name="placement_start_at">Начнём: %1$s</string>
+    <string name="placement_reason">Результат не оценка. Маршрут подстроится по ходу занятий. Тема для повтора: %1$s.</string>
+    <string name="no_signal">Не проверено</string>
+    <string name="needs_practice">Стоит повторить</string>
+    <string name="baseline_solid">База есть</string>
+    <string name="review">Проверим в игре</string>
+    <string name="view_route">К маршруту</string>
+    <string name="start_practice">Начать тренировку</string>
+    <string name="study_brand">MATHBLADE  /  ШКОЛА РУН</string>
+    <string name="atlas">Карта знаний</string>
+    <string name="current_goal">ТВОЯ СЛЕДУЮЩАЯ ЦЕЛЬ</string>
+    <string name="road_ready">Босс открыт. На тренировке можно повторить тему: %1$s.</string>
+    <string name="road_study">Сначала мини-тренировка. В маршруте повторим тему: %1$s.</string>
+    <string name="travel_xp">Герой: уровень %1$d · %2$d из %3$d XP</string>
+    <string name="topic_sums">Сложение и вычитание</string>
+    <string name="topic_products">Умножение</string>
+    <string name="topic_quotients">Деление</string>
+    <string name="topic_powers">Степени</string>
+    <string name="expedition">Бесконечная экспедиция</string>
+    <string name="expedition_title">Экспедиция %1$d</string>
+    <string name="expedition_hint">Новые волны смешивают темы. Для повтора: %1$s.</string>
+    <string name="chapter_passed">ПРОЙДЕНО</string>
+    <string name="chapter_active">СЕЙЧАС</string>
+    <string name="chapter_locked">ЗАКРЫТО</string>
+    <string name="challenge_boss">Вызвать босса</string>
+    <string name="challenge_title">ИСПЫТАНИЕ ГЛАВЫ</string>
+    <string name="choose_every_battle">Выбери сложность этого боя. Она меняет таймер, примеры и силу удара, но не закрывает дальнейшее обучение.</string>
+    <string name="master_locked">Откроется после главы сложения</string>
+    <string name="time_per_problem">%1$d с на ответ до бонуса амулета</string>
+    <string name="no_clock">Без таймера</string>
+    <string name="study_no_clock">Тренировка без таймера. Введи число и посмотри разбор.</string>
+    <string name="study_correct">Верно</string>
+    <string name="study_explanation">Разберём решение</string>
+    <string name="study_result">Результат тренировки</string>
+    <string name="training_finished">ТРЕНИРОВКА ЗАВЕРШЕНА</string>
+    <string name="train_score">%1$d из %2$d верно</string>
+    <string name="gate_open">Вызов босса открыт. Победа откроет следующую тему.</string>
+    <string name="gate_more">Для вызова босса нужно решить хотя бы два примера. Попробуй новую тройку.</string>
+    <string name="study_trains">Тема для повтора: %1$s</string>
+    <string name="try_practice_again">Тренироваться ещё</string>
+    <string name="post_boss_practice">К новой тренировке</string>
+    <string name="unlock_topic">Открыта тема: %1$s</string>
+    <string name="unlock_endless">Открыта бесконечная экспедиция</string>
+    <string name="next_wave">Следующая волна доступна</string>
+    <string name="enemy_4">Архонт Степеней</string>
+    <string name="enemy_archive">Страж Архива</string>
+    <string name="hint_sums">Разбей число на десятки и единицы. Например: 34 + 18 = 34 + 10 + 8.</string>
+    <string name="hint_products">Умножай по частям. Например: 12 × 6 = 10 × 6 + 2 × 6.</string>
+    <string name="hint_quotients">Проверь деление обратным умножением. 48 ÷ 6 = 8, потому что 6 × 8 = 48.</string>
+    <string name="hint_powers">Показатель говорит, сколько раз взять основание множителем. 3³ = 3 × 3 × 3.</string>
 </resources>
