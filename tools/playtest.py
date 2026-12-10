@@ -12,6 +12,7 @@ parser.add_argument("--adb", default="adb")
 parser.add_argument("--device", default="emulator-5554")
 parser.add_argument("--output", type=Path, required=True)
 parser.add_argument("--continue-to-expedition", action="store_true")
+parser.add_argument("--campaign", action="store_true", help="Play the story and forge on a fresh isolated emulator")
 args = parser.parse_args()
 if not args.device.startswith("emulator-"):
     parser.error("Use an emulator, not a physical phone")
@@ -124,6 +125,95 @@ def continue_journey(items):
     assert "Экспедиция 2" in items, items
     snapshot("10-expedition-2")
     print("PASS: new arena, division boss, powers boss, guided practice, endless wave and next expedition")
+
+
+def reveal(label):
+    for _ in range(4):
+        items = screen()
+        if label in items:
+            return items
+        size = re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size").decode())
+        width, height = map(int, size[-1])
+        adb("shell", "input", "swipe", str(width // 2), str(height * 4 // 5),
+            str(width // 2), str(height // 3), "420")
+    raise AssertionError((label, items))
+
+
+def campaign_journey():
+    restart()
+    s = screen()
+    taps(s, "Начинаю с основ")
+    for _ in range(8):
+        taps(screen(), "Пропустить пример")
+    s = screen()
+    taps(s, "К маршруту")
+    for idx, (topic, unlock) in enumerate((
+        ("Сложение и вычитание", "Открыта тема: Умножение"),
+        ("Умножение", "Открыта тема: Деление"),
+        ("Деление", "Открыта тема: Степени"),
+        ("Степени", "Открыта бесконечная экспедиция"),
+        ("Экспедиция 1", "Следующая волна доступна"),
+    )):
+        s = screen()
+        assert topic in s, (topic, s)
+        if idx == 0:
+            assert any(line.startswith("После Ночи Нуля") for line in s), s
+            snapshot("campaign-01-story")
+        taps(s, "Начать тренировку")
+        for task in range(3):
+            s = screen()
+            enter(s, calc(s))
+            s = screen()
+            assert "Верно" in s, s
+            taps(s, "Результат тренировки" if task == 2 else "Следующая руна")
+        taps(screen(), "Вызвать босса")
+        s = screen()
+        if idx == 0:
+            assert any(line.startswith("После потери трети") for line in s), s
+            snapshot("campaign-02-boss-brief")
+        taps(s, "Разминка")
+        saw_guard = False
+        for _ in range(14):
+            s = screen()
+            if "Итог битвы" in s:
+                taps(s, "Итог битвы")
+                break
+            if idx == 0 and not saw_guard and any("Босс под щитом" in line for line in s):
+                saw_guard = True
+                snapshot("campaign-03-shield")
+            enter(s, calc(s))
+        else:
+            raise AssertionError("Boss did not finish")
+        s = reveal(unlock)
+        if idx == 0:
+            assert any(line.startswith("Мост снова открыт") for line in s), s
+            assert saw_guard
+            snapshot("campaign-04-boss-win")
+            taps(reveal("Кузница рун"), "Кузница рун")
+            s = reveal("КЛИНОК · ранг 0")
+            assert "Осколки: 1" in s, s
+            snapshot("campaign-05-before-forge")
+            taps(s, "КЛИНОК · ранг 0")
+            s = reveal("КЛИНОК · ранг 1")
+            assert "Осколки: 0" in s, s
+            snapshot("campaign-06-forged")
+            restart()
+            taps(screen(), "Снаряжение")
+            s = reveal("КЛИНОК · ранг 1")
+            assert "Осколки: 0" in s, s
+            adb("shell", "input keyevent KEYCODE_BACK")
+        else:
+            adb("shell", "input keyevent KEYCODE_BACK")
+        print(f"PASS boss {idx + 1}: {topic}", flush=True)
+    s = screen()
+    assert "Экспедиция 2" in s, s
+    snapshot("campaign-07-expedition-2")
+    print("PASS campaign: four chapters, first expedition and persistent forge", flush=True)
+
+
+if args.campaign:
+    campaign_journey()
+    raise SystemExit(0)
 
 
 if args.continue_to_expedition:

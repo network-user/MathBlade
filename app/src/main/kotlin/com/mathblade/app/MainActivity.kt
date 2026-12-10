@@ -56,11 +56,14 @@ private data class Learner(
     val gear: Loadout,
     val path: StudyProgress,
     val placed: Boolean,
+    val shards: Int,
 ) {
     companion object {
         fun read(prefs: SharedPreferences): Learner {
             val career = Career(prefs.getInt("xp", 0).coerceIn(0, 999_999), prefs.getInt("cleared", 0).coerceIn(0, 3))
-            val gear = Slot.entries.fold(Loadout()) { set, slot ->
+            val gear = Slot.entries.fold(Loadout(temper = Slot.entries.map {
+                prefs.getInt("forge_" + it.name, 0).coerceIn(0, MAX_FORGE_RANK)
+            })) { set, slot ->
                 val part = Gear.entries.firstOrNull { it.name == prefs.getString(slot.name, "") && it.slot == slot }
                 if (part != null) set.equip(part, career.level) else set
             }
@@ -70,16 +73,21 @@ private data class Learner(
                 practiced = prefs.getBoolean("study_ready", false),
                 expedition = prefs.getInt("study_expedition", 0).coerceAtLeast(0),
             )
-            return Learner(career, gear, path, prefs.getBoolean("study_placed", false))
+            val carryover = if (career.xp >= XP_PER_LEVEL) 2 else 0
+            return Learner(career, gear, path, prefs.getBoolean("study_placed", false),
+                prefs.getInt("forge_shards", carryover).coerceIn(0, MAX_SHARDS))
         }
     }
 
     fun save(prefs: SharedPreferences) {
         prefs.edit().putInt("xp", career.xp)
             .putInt("study_chapter", path.chapter).putBoolean("study_ready", path.practiced)
-            .putInt("study_expedition", path.expedition).putBoolean("study_placed", placed).apply {
+            .putInt("forge_shards", shards).putInt("study_expedition", path.expedition).putBoolean("study_placed", placed).apply {
                 for (topic in Topic.entries) putInt("study_" + topic.name, path.skill[topic.ordinal])
-                for (slot in Slot.entries) putString(slot.name, gear[slot].name)
+                for (slot in Slot.entries) {
+                    putString(slot.name, gear[slot].name)
+                    putInt("forge_" + slot.name, gear.rank(slot))
+                }
             }.apply()
     }
 
@@ -127,6 +135,7 @@ private fun MathBlade(prefs: SharedPreferences, lifecycle: Lifecycle) {
     var carriedMs by rememberSaveable { mutableLongStateOf(0L) }
     var displayMs by remember { mutableLongStateOf(0L) }
     var gained by rememberSaveable { mutableIntStateOf(0) }
+    var earnedShards by rememberSaveable { mutableIntStateOf(0) }
     var lastDamage by rememberSaveable { mutableIntStateOf(0) }
 
     val subject = Topic.entries.getOrNull(battleStage)
@@ -194,6 +203,7 @@ private fun MathBlade(prefs: SharedPreferences, lifecycle: Lifecycle) {
         bossHp = battleHp
         streak = 0
         gained = 0
+        earnedShards = 0
         lastDamage = 0
         clearAnswer()
         open(Page.BATTLE)
@@ -220,7 +230,8 @@ private fun MathBlade(prefs: SharedPreferences, lifecycle: Lifecycle) {
         if (next.isOver && next.bossHp == 0) {
             val won = update.copy(path = update.path.completeBoss()).award(duel.enemy.baseXp * duel.difficulty.reward / 100)
             gained = won.career.xp - update.career.xp
-            update = won
+            earnedShards = minOf(duel.difficulty.victoryShards(), MAX_SHARDS - update.shards)
+            update = won.copy(shards = update.shards + earnedShards)
         }
         save(update)
         if (next.isOver) open(Page.RESULT)
@@ -278,10 +289,13 @@ private fun MathBlade(prefs: SharedPreferences, lifecycle: Lifecycle) {
                             null, digit, erase, { input.toIntOrNull()?.let { acceptPlacement(it) } }, { acceptPlacement(null) }, {})
                     }
                     Page.PLACED -> PlacementResult(width, profile.path, ::startPractice, ::toAtlas)
-                    Page.ATLAS -> Atlas(width, profile.career, profile.gear, profile.path, ::startPractice, ::chooseChallenge, { open(Page.ARMORY) })
-                    Page.ARMORY -> Armory(width, profile.career, profile.gear, ::toAtlas) {
-                        save(profile.copy(gear = profile.gear.equip(it, profile.career.level)))
-                    }
+                    Page.ATLAS -> Atlas(width, profile.career, profile.gear, profile.path, profile.shards, ::startPractice, ::chooseChallenge, { open(Page.ARMORY) })
+                    Page.ARMORY -> Armory(width, profile.career, profile.gear, profile.shards, ::toAtlas,
+                        equip = { save(profile.copy(gear = profile.gear.equip(it, profile.career.level))) },
+                        forge = { slot ->
+                            val (gear, shards) = profile.gear.forge(slot, profile.shards)
+                            if (shards != profile.shards) save(profile.copy(gear = gear, shards = shards))
+                        })
                     Page.PRACTICE -> {
                         val topic = profile.path.practiceTopic(drillIndex)
                         val band = profile.path.skill[topic.ordinal] / 12
@@ -303,8 +317,9 @@ private fun MathBlade(prefs: SharedPreferences, lifecycle: Lifecycle) {
                     }
                     Page.PRACTICE_REPORT -> PracticeReport(width, profile.path, drillPassed, ::chooseChallenge, ::startPractice, ::toAtlas)
                     Page.CHALLENGE -> ChallengeSelect(width, profile.path, ::toAtlas, ::start)
-                    Page.RESULT -> Results(width, duel, profile.career, gained, profile.path,
-                        toCamp = { if (duel.bossHp == 0) startPractice() else toAtlas() }, again = ::chooseChallenge)
+                    Page.RESULT -> Results(width, duel, profile.career, gained, earnedShards, profile.path,
+                        toCamp = { if (duel.bossHp == 0) startPractice() else toAtlas() }, again = ::chooseChallenge,
+                        forge = { open(Page.ARMORY) })
                     Page.BATTLE -> Battle(width, duel, current, hit, { flash.value }, input, displayMs, lastDamage,
                         { if (submitted == -1) digit(it) }, { if (submitted == -1) erase() },
                         { input.toIntOrNull()?.let { submit(it) } }, ::advance, ::toAtlas)

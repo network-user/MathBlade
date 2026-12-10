@@ -71,11 +71,11 @@ private fun Gear.nameText() = stringResource(when (this) {
 })
 
 @Composable
-private fun Gear.stat() = stringResource(when (slot) {
+private fun Gear.stat(effective: Int) = stringResource(when (slot) {
     Slot.WEAPON -> R.string.stat_damage
     Slot.ARMOR -> R.string.stat_incoming
     Slot.CHARM -> R.string.stat_time
-}, multiplier(multiplier))
+}, multiplier(effective))
 
 @Composable
 internal fun Kicker(value: String, color: Color = Gold) {
@@ -111,7 +111,8 @@ internal fun Bar(value: Float, color: Color, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun Armory(
-    modifier: Modifier, career: Career, gear: Loadout, onBack: () -> Unit, equip: (Gear) -> Unit
+    modifier: Modifier, career: Career, gear: Loadout, shards: Int, onBack: () -> Unit,
+    equip: (Gear) -> Unit, forge: (Slot) -> Unit
 ) {
     Column(modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -124,6 +125,24 @@ internal fun Armory(
         }
         World(Modifier.fillMaxWidth().aspectRatio(2.15f), 1, { 0f }, success = true, defeated = false,
             gear = gear, enemy = Encounter.WATCHER, portrait = true)
+        Column(Modifier.fillMaxWidth().clip(card).background(Panel).border(1.dp, Stroke, card).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Kicker(stringResource(R.string.forge_shards, shards), Mint)
+            Heading(stringResource(R.string.forge_title), big = false)
+            Text(stringResource(R.string.forge_help), color = Muted, fontSize = 13.sp)
+            Slot.entries.forEach { slot ->
+                val cost = gear.forgeCost(slot)
+                OutlinedButton(onClick = { forge(slot) }, enabled = cost != null && cost <= shards,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = key) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.forge_slot_rank, slot.nameText(), gear.rank(slot)), color = Ink)
+                        Text(gear[slot].stat(gear.effective(slot)), color = Muted, fontSize = 12.sp)
+                    }
+                    Text(if (cost == null) stringResource(R.string.forge_max) else stringResource(R.string.forge_cost, cost),
+                        color = if (cost != null && shards >= cost) Mint else Muted, fontSize = 12.sp)
+                }
+            }
+        }
         Slot.entries.forEach { slot ->
             Kicker(slot.nameText())
             Gear.entries.filter { it.slot == slot }.forEach { piece ->
@@ -135,7 +154,7 @@ internal fun Armory(
                     border = BorderStroke(1.dp, if (chosen) Mint else Stroke)) {
                     Column(Modifier.weight(1f)) {
                         Text(piece.nameText(), color = if (open) Ink else Muted, fontWeight = FontWeight.Bold)
-                        Text(piece.stat(), color = if (chosen) Mint else Muted, fontSize = 12.sp)
+                        Text(piece.stat(gear.effective(slot, piece)), color = if (chosen) Mint else Muted, fontSize = 12.sp)
                     }
                     Text(when {
                         chosen -> stringResource(R.string.equipped)
@@ -157,6 +176,8 @@ internal fun Battle(
     val ongoing = hit == null
     val timeLeft = (duel.limitMs - elapsed).coerceIn(0L, duel.limitMs)
     val hitMessage = when {
+        hit == null && duel.guarding -> stringResource(R.string.boss_guard)
+        hit == null && duel.topic != null && duel.lessonTopic() != duel.topic -> stringResource(R.string.boss_mixed)
         hit == null && lastDamage > 0 -> stringResource(R.string.previous_damage, lastDamage)
         hit == null -> stringResource(R.string.enter_hint)
         hit.correct -> stringResource(if (hit.critical) R.string.critical else R.string.hit, hit.dealt, multiplier(hit.speed))
@@ -244,7 +265,8 @@ internal fun NumberPad(enabled: Boolean, hasInput: Boolean, digit: (String) -> U
 }
 
 @Composable
-internal fun Results(modifier: Modifier, duel: Duel, career: Career, gained: Int, path: StudyProgress, toCamp: () -> Unit, again: () -> Unit) {
+internal fun Results(modifier: Modifier, duel: Duel, career: Career, gained: Int, earnedShards: Int, path: StudyProgress,
+                     toCamp: () -> Unit, again: () -> Unit, forge: () -> Unit) {
     val won = duel.bossHp == 0
     Column(modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp, Alignment.CenterVertically)) {
@@ -254,6 +276,8 @@ internal fun Results(modifier: Modifier, duel: Duel, career: Career, gained: Int
         if (won) {
             Heading(stringResource(R.string.xp_reward, gained), big = false)
             Kicker(stringResource(R.string.level, career.level))
+            Text(duel.enemy.storyWin(), color = Ink)
+            if (earnedShards > 0) Text(stringResource(R.string.forge_reward, earnedShards), color = Gold)
             Text(when {
                 !path.endless -> stringResource(R.string.unlock_topic, path.currentTopic.label())
                 duel.enemy == Encounter.ARCHIVE -> stringResource(R.string.next_wave)
@@ -264,6 +288,7 @@ internal fun Results(modifier: Modifier, duel: Duel, career: Career, gained: Int
         }
         Text(stringResource(R.string.summary_turns, duel.turn), color = Muted)
         Action(stringResource(if (won) R.string.post_boss_practice else R.string.replay), Modifier.fillMaxWidth(), if (won) toCamp else again)
-        if (!won) TextButton(onClick = toCamp, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.to_camp)) }
+        if (won) TextButton(onClick = forge, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.forge_title)) }
+        else TextButton(onClick = toCamp, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.to_camp)) }
     }
 }

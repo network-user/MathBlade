@@ -135,7 +135,7 @@ internal fun PlacementResult(modifier: Modifier, path: StudyProgress, practice: 
 }
 
 @Composable
-internal fun Atlas(modifier: Modifier, career: Career, gear: Loadout, path: StudyProgress,
+internal fun Atlas(modifier: Modifier, career: Career, gear: Loadout, path: StudyProgress, shards: Int,
                    practice: () -> Unit, boss: () -> Unit, armory: () -> Unit) {
     val enemy = if (path.endless) Encounter.ARCHIVE else path.currentTopic.boss
     Column(modifier.fillMaxHeight().padding(15.dp)) {
@@ -157,8 +157,10 @@ internal fun Atlas(modifier: Modifier, career: Career, gear: Loadout, path: Stud
                 Heading(if (path.endless) stringResource(R.string.expedition_title, path.expedition.toLong() + 1) else path.currentTopic.label(), big = false)
                 Text(if (path.endless) stringResource(R.string.expedition_hint, path.weakest.label()) else
                     stringResource(if (path.practiced) R.string.road_ready else R.string.road_study, path.weakest.label()), color = Muted)
+                Text(enemy.storyBrief(), color = Ink, fontSize = 14.sp)
                 Text(stringResource(R.string.travel_xp, career.level, career.levelProgress, XP_PER_LEVEL), color = Gold, fontSize = 12.sp)
                 Bar(career.levelProgress.toFloat() / XP_PER_LEVEL, Gold)
+                if (shards > 0) Text(stringResource(R.string.forge_shards, shards), color = Mint, fontSize = 13.sp)
             }
             Topic.entries.forEachIndexed { index, topic ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
@@ -209,6 +211,8 @@ internal fun ChallengeSelect(modifier: Modifier, path: StudyProgress, back: () -
             Back(back)
             Column { Kicker(stringResource(R.string.challenge_title)); Heading(enemy.nameText(), big = false) }
         }
+        Text(enemy.storyBrief(), color = Ink)
+        Text(enemy.bossRule(), color = Mint)
         Text(stringResource(R.string.choose_every_battle), color = Muted)
         for (difficulty in Difficulty.entries) {
             val available = difficulty != Difficulty.MASTER || path.chapter >= 1

@@ -9,6 +9,8 @@ const val PLACEMENT_SIZE = 8
 const val PRACTICE_SIZE = 3
 const val MAX_SKILL = 120
 
+fun Difficulty.victoryShards(): Int = if (this == Difficulty.MASTER) 3 else ordinal + 1
+
 data class StudyProgress(
     val chapter: Int = 0,
     val skill: List<Int> = List(Topic.entries.size) { 0 },
@@ -103,7 +105,8 @@ fun studyProblem(topic: Topic, level: Int, seed: Int, turn: Int): Problem {
         }
         Topic.POWERS -> {
             val maxExponent = minOf(6, 3 + k / 3)
-            val exp = r.nextInt(2, maxExponent + 1)
+            // Start with recognisable squares, then interleave cubes and higher powers.
+            val exp = if (turn % 3 == 0) 2 else r.nextInt(2, maxExponent + 1)
             val maxBase = when (exp) { 2 -> 5 + k * 2; 3 -> 3 + k; 4 -> 7; 5 -> 5; else -> 4 }
             Problem(r.nextInt(2, maxBase + 1), exp, Operator.POW)
         }

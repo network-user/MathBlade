@@ -4,6 +4,8 @@ import kotlin.random.Random
 
 const val PLAYER_MAX_HP = 40
 const val XP_PER_LEVEL = 24
+const val MAX_FORGE_RANK = 3
+const val MAX_SHARDS = 9_999
 
 enum class Difficulty(val power: Int, val seconds: Int, val reward: Int) {
     PRACTICE(100, 0, 100), RUNE(135, 24, 135), MASTER(175, 18, 175)
@@ -27,15 +29,35 @@ data class Loadout(
     val weapon: Gear = Gear.WOOD,
     val armor: Gear = Gear.CLOTH,
     val charm: Gear = Gear.SEED,
+    val temper: List<Int> = List(Slot.entries.size) { 0 },
 ) {
     init {
         require(weapon.slot == Slot.WEAPON && armor.slot == Slot.ARMOR && charm.slot == Slot.CHARM)
+        require(temper.size == Slot.entries.size && temper.all { it in 0..MAX_FORGE_RANK })
     }
 
     operator fun get(slot: Slot) = when (slot) {
         Slot.WEAPON -> weapon
         Slot.ARMOR -> armor
         Slot.CHARM -> charm
+    }
+
+    fun rank(slot: Slot) = temper[slot.ordinal]
+    fun forgeCost(slot: Slot): Int? = (rank(slot) + 1).takeIf { it <= MAX_FORGE_RANK }
+
+    fun effective(slot: Slot, piece: Gear = this[slot]): Int {
+        require(piece.slot == slot)
+        return piece.multiplier + rank(slot) * when (slot) {
+            Slot.WEAPON -> 10
+            Slot.ARMOR -> -10
+            Slot.CHARM -> 10
+        }
+    }
+
+    fun forge(slot: Slot, shards: Int): Pair<Loadout, Int> {
+        val cost = forgeCost(slot) ?: return this to shards
+        if (shards < cost) return this to shards
+        return copy(temper = temper.mapIndexed { i, rank -> rank + if (i == slot.ordinal) 1 else 0 }) to shards - cost
     }
 
     fun equip(gear: Gear, level: Int): Loadout {
@@ -98,10 +120,21 @@ data class Duel(
 ) {
     val phase: Int get() = if (bossHp * 3 > hpCap * 2) 1 else if (bossHp * 3 > hpCap) 2 else 3
     val isOver: Boolean get() = bossHp == 0 || hp == 0
-    val limitMs: Long get() = difficulty.seconds * 1000L * loadout.charm.multiplier / 100L
+    val limitMs: Long get() = difficulty.seconds * 1000L * loadout.effective(Slot.CHARM) / 100L
 
-    fun lessonTopic(): Topic? = if (enemy == Encounter.ARCHIVE)
-        Topic.entries[((turn.toLong() + expedition) % Topic.entries.size).toInt()] else topic
+    // Only the story route has boss-specific rules. Preserve standalone/legacy duel behaviour.
+    val guarding: Boolean get() = topic != null && when (enemy) {
+        Encounter.WATCHER -> phase >= 2 && turn % 2 == 0
+        Encounter.SENTINEL -> phase >= 2 && streak == 0
+        else -> false
+    }
+
+    fun lessonTopic(): Topic? = when {
+        enemy == Encounter.ARCHIVE -> Topic.entries[((turn.toLong() + expedition) % Topic.entries.size).toInt()]
+        topic == Topic.QUOTIENTS && phase >= 2 && turn % 3 == 2 -> Topic.PRODUCTS
+        topic == Topic.POWERS && phase == 3 && turn % 3 == 2 -> Topic.PRODUCTS
+        else -> topic
+    }
 
     fun problem(): Problem {
         val subject = lessonTopic() ?: return legacyProblem()
@@ -152,11 +185,12 @@ data class Duel(
             100 + (50L * (limitMs - elapsedMs.coerceAtLeast(0L)) / limitMs).toInt()
         val damage = if (correct) {
             val comboMultiplier = if (critical) 120L else 100L
-            ((12L * difficulty.power * loadout.weapon.multiplier * speed * comboMultiplier + 50_000_000) /
-                100_000_000).toInt().coerceAtMost(bossHp)
+            val base = ((12L * difficulty.power * loadout.effective(Slot.WEAPON) * speed * comboMultiplier + 50_000_000) /
+                100_000_000).toInt()
+            (if (guarding) (base * 70 / 100).coerceAtLeast(1) else base).coerceAtMost(bossHp)
         } else 0
         val received = if (correct) 0 else
-            ((enemy.counter + (phase - 1) * 2 + difficulty.ordinal) * loadout.armor.multiplier + 99) / 100
+            ((enemy.counter + (phase - 1) * 2 + difficulty.ordinal) * loadout.effective(Slot.ARMOR) + 99) / 100
         return Strike(
             next = copy(turn = turn + 1, hp = (hp - received).coerceAtLeast(0), bossHp = bossHp - damage, streak = combo),
             correct = correct, critical = critical, expired = expired, dealt = damage, received = received.coerceAtMost(hp),
