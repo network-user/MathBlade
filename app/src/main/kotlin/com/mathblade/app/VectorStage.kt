@@ -10,42 +10,28 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.unit.dp
 import com.mathblade.core.CombatAnimationState
 import com.mathblade.core.Operation
+import com.mathblade.core.World
 import kotlin.math.sin
 
 /**
  * Атмосфера и сцена боя.
  *
- * Сцена собрана из слоёв глубины: небо, дальние горы, средние горы,
- * туман у горизонта, земля с камнями и травой, платформа под дерущимися.
- * Слои отличаются насыщенностью и размытостью силуэта, поэтому картинка
- * читается как объёмная, а не как плоская заливка.
- *
- * Палитра региона задаёт четыре цвета: небо, дальний хребет, землю и
- * акцент (светило). Все остальные оттенки выводятся из них.
+ * Фон векторный: небо, два хребта, туман, земля с камнями и травой.
+ * Персонажи — готовые спрайты; герой получает слои внешности из
+ * [HeroAppearance], монстр — цвет ауры по школе операции.
  */
-
-private val NightInk = Color(0xFF0B0F17)
-private val StarGold = Color(0xFFF5D98A)
-private val LineInk = Color(0xFF0A0D13)
-
-/** Набор цветов одного региона. */
 private data class RegionPalette(
     val sky: List<Color>,
     val ridgeFar: Color,
@@ -105,10 +91,19 @@ private class VsPaths {
     val tuft = Path()
 }
 
-/**
- * Фон сцены: небо, два хребта, туман, земля и звёздная пыль.
- * [content] рисуется поверх — туда попадают герой и монстр.
- */
+/** Цвет ауры монстра по школе операции: бой читается по стихии врага. */
+private fun operationAura(operation: Operation): Color = when (operation) {
+    Operation.ADD -> Color(0xFF8FD18A)
+    Operation.SUB -> Color(0xFF6FB6D8)
+    Operation.MUL -> Color(0xFFF0B04C)
+    Operation.DIV -> Color(0xFF9B8BE0)
+    Operation.REMAINDER -> Color(0xFFB8C4D0)
+    Operation.POWER -> Color(0xFFFF8A4C)
+    Operation.SQRT -> Color(0xFF6FD8B0)
+    Operation.PERCENT -> Color(0xFFE07AA8)
+    Operation.COMBO -> Color(0xFFC9A6FF)
+}
+
 @Composable
 fun VectorAtmosphere(
     regionId: Int,
@@ -118,14 +113,12 @@ fun VectorAtmosphere(
     val palette = remember(regionId) { paletteFor(regionId) }
     val paths = remember { VsPaths() }
     val drift by rememberInfiniteTransition(label = "sky-drift").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
+        initialValue = 0f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(11_000, easing = LinearEasing), RepeatMode.Restart),
         label = "drift"
     )
     val sway by rememberInfiniteTransition(label = "grass-sway").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
+        initialValue = 0f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(3_200, easing = LinearEasing), RepeatMode.Reverse),
         label = "sway"
     )
@@ -134,26 +127,28 @@ fun VectorAtmosphere(
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val horizon = h * 0.64f
+            val horizon = h * 0.62f
 
-            // --- небо: четыре полосы, верх темнее ---
             drawRect(brush = Brush.verticalGradient(palette.sky))
 
-            // Светило с мягким ореолом.
             val sunX = w * 0.76f
-            val sunY = h * 0.16f
+            val sunY = h * 0.15f
             drawCircle(
                 brush = Brush.radialGradient(
-                    listOf(palette.accent.copy(alpha = 0.34f), Color.Transparent),
+                    listOf(palette.accent.copy(alpha = 0.32f), Color.Transparent),
                     center = Offset(sunX, sunY),
-                    radius = w * 0.34f
+                    radius = w * 0.32f
                 ),
-                radius = w * 0.34f,
+                radius = w * 0.32f,
                 center = Offset(sunX, sunY)
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    listOf(Color.White.copy(alpha = 0.90f), palette.accent.copy(alpha = 0.65f), Color.Transparent),
+                    listOf(
+                        Color.White.copy(alpha = 0.90f),
+                        palette.accent.copy(alpha = 0.65f),
+                        Color.Transparent
+                    ),
                     center = Offset(sunX, sunY),
                     radius = w * 0.070f
                 ),
@@ -161,7 +156,6 @@ fun VectorAtmosphere(
                 center = Offset(sunX, sunY)
             )
 
-            // Звёзды: псевдослучайные, но детерминированные по индексу.
             repeat(34) { i ->
                 val x = ((i * 97 + drift * 17f) % 100) / 100f * w
                 val y = ((i * 53) % 60) / 100f * horizon
@@ -170,7 +164,6 @@ fun VectorAtmosphere(
                 drawCircle(Color.White.copy(alpha = alpha), r, Offset(x, y))
             }
 
-            // --- дальний хребет: низкий контраст, размытый силуэт ---
             paths.far.reset()
             paths.far.moveTo(0f, horizon)
             paths.far.quadraticTo(w * 0.18f, horizon - h * 0.17f, w * 0.36f, horizon - h * 0.055f)
@@ -181,7 +174,6 @@ fun VectorAtmosphere(
             paths.far.close()
             drawPath(paths.far, palette.ridgeFar.copy(alpha = 0.62f))
 
-            // --- средний хребет: темнее и ближе ---
             paths.mid.reset()
             paths.mid.moveTo(0f, horizon + h * 0.035f)
             paths.mid.quadraticTo(w * 0.26f, horizon - h * 0.085f, w * 0.50f, horizon + h * 0.02f)
@@ -191,7 +183,6 @@ fun VectorAtmosphere(
             paths.mid.close()
             drawPath(paths.mid, palette.ridgeMid.copy(alpha = 0.88f))
 
-            // --- туман у горизонта: растворяет стык хребтов и земли ---
             drawRect(
                 brush = Brush.verticalGradient(
                     listOf(
@@ -206,7 +197,6 @@ fun VectorAtmosphere(
                 size = Size(w, h * 0.18f)
             )
 
-            // --- земля: два тона плюс светлая кромка ---
             paths.near.reset()
             paths.near.moveTo(0f, horizon + h * 0.10f)
             paths.near.quadraticTo(w * 0.40f, horizon + h * 0.04f, w, horizon + h * 0.12f)
@@ -222,13 +212,12 @@ fun VectorAtmosphere(
                 )
             )
             drawLine(
-                color = palette.accent.copy(alpha = 0.32f),
+                color = palette.accent.copy(alpha = 0.30f),
                 start = Offset(0f, horizon + h * 0.10f),
                 end = Offset(w, horizon + h * 0.12f),
                 strokeWidth = 3f
             )
 
-            // Камни на земле: эллипсы с бликом.
             repeat(9) { i ->
                 val x = w * (0.08f + 0.10f * i)
                 val y = horizon + h * (0.16f + 0.045f * (i % 3))
@@ -246,7 +235,6 @@ fun VectorAtmosphere(
                 )
             }
 
-            // Трава: короткие дуги, качаются.
             repeat(26) { i ->
                 val x = w * (0.02f + 0.037f * i)
                 val baseY = horizon + h * (0.20f + 0.02f * (i % 4))
@@ -266,8 +254,10 @@ fun VectorAtmosphere(
 }
 
 /**
- * Сцена боя: герой слева, монстр справа, оба стоят на земле.
- * Между ними — тонкая линия противостояния, которая слегка пульсирует.
+ * Сцена боя: спрайты героя и монстра на фоне атмосферы.
+ *
+ * [appearance] приходит с экрана; если равен null, облик собирается по
+ * доспеху и мечу — сцена не ломается при вызове без него.
  */
 @Composable
 fun VectorBattleStage(
@@ -279,55 +269,73 @@ fun VectorBattleStage(
     animation: CombatAnimationState,
     showHit: Boolean,
     phase: Int = 1,
+    appearance: HeroAppearance? = null,
     modifier: Modifier = Modifier
 ) {
-    val bob by rememberInfiniteTransition(label = "stage-bob").animateFloat(
-        initialValue = 0f, targetValue = -5f,
-        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Reverse),
-        label = "stage-bob"
-    )
     val pulse by rememberInfiniteTransition(label = "stage-pulse").animateFloat(
         initialValue = 0f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Reverse),
         label = "stage-pulse"
     )
+    val boss = World.monsterById(monsterId)?.isBoss == true
+    val monsterRes = monsterDrawableRes(monsterId)
+    val heroLook = appearance ?: HeroAppearance.weaponOnly(armorId, swordId)
+    val monsterAura = operationAura(operation)
 
     VectorAtmosphere(regionId, modifier) {
-        // Линия противостояния на земле.
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val y = size.height * 0.86f
+            val y = size.height * 0.795f
             drawLine(
                 brush = Brush.horizontalGradient(
                     listOf(
                         Color.Transparent,
-                        GameColors.gold.copy(alpha = 0.10f + pulse * 0.10f),
-                        GameColors.gold.copy(alpha = 0.10f + pulse * 0.10f),
+                        GameColors.gold.copy(alpha = 0.08f + pulse * 0.10f),
+                        GameColors.gold.copy(alpha = 0.08f + pulse * 0.10f),
                         Color.Transparent
                     )
                 ),
-                start = Offset(size.width * 0.18f, y),
-                end = Offset(size.width * 0.82f, y),
+                start = Offset(size.width * 0.14f, y),
+                end = Offset(size.width * 0.86f, y),
                 strokeWidth = 2.5f
             )
         }
-        LivingHero(
-            armorId = armorId,
-            swordId = swordId,
+
+        SpriteActor(
+            resId = heroDrawableRes(),
             animation = animation,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .offset(x = 10.dp, y = (bob - 12f).dp)
+            heightFraction = 0.46f,
+            maxWidthFraction = 0.36f,
+            anchor = SpriteAnchor.LEFT,
+            facingRight = true,
+            groundFraction = 0.80f,
+            appearance = heroLook,
+            modifier = Modifier.fillMaxSize()
         )
-        LivingCreature(
-            monsterId = monsterId,
-            operation = operation,
-            hurt = showHit,
-            phase = phase,
-            dying = animation == CombatAnimationState.ENEMY_DYING,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .offset(x = (-8f).dp, y = (bob * 0.5f - 10f).dp)
-        )
+
+        if (monsterRes != null) {
+            SpriteActor(
+                resId = monsterRes,
+                animation = animation,
+                heightFraction = if (boss) 0.52f else 0.40f,
+                maxWidthFraction = 0.42f,
+                anchor = SpriteAnchor.RIGHT,
+                facingRight = false,
+                groundFraction = 0.80f,
+                hurt = showHit,
+                dying = animation == CombatAnimationState.ENEMY_DYING,
+                auraColor = if (phase > 1 || boss) monsterAura else null,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            LivingCreature(
+                monsterId = monsterId,
+                operation = operation,
+                hurt = showHit,
+                phase = phase,
+                dying = animation == CombatAnimationState.ENEMY_DYING,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }
 
@@ -337,9 +345,20 @@ fun VectorHero(
     armorId: String,
     swordId: String,
     animation: CombatAnimationState,
+    appearance: HeroAppearance? = null,
     modifier: Modifier = Modifier
 ) {
-    LivingHero(armorId = armorId, swordId = swordId, animation = animation, modifier = modifier)
+    SpriteActor(
+        resId = heroDrawableRes(),
+        animation = animation,
+        heightFraction = 0.92f,
+        maxWidthFraction = 0.80f,
+        anchor = SpriteAnchor.CENTER,
+        facingRight = true,
+        groundFraction = 1.0f,
+        appearance = appearance ?: HeroAppearance.weaponOnly(armorId, swordId),
+        modifier = modifier
+    )
 }
 
 /** Совместимость: прежний вызов существа. */
@@ -352,12 +371,28 @@ fun VectorCreature(
     dying: Boolean,
     modifier: Modifier = Modifier
 ) {
-    LivingCreature(
-        monsterId = monsterId,
-        operation = operation,
-        hurt = hurt,
-        phase = phase,
-        dying = dying,
-        modifier = modifier
-    )
+    val res = monsterDrawableRes(monsterId)
+    if (res != null) {
+        SpriteActor(
+            resId = res,
+            hurt = hurt,
+            dying = dying,
+            heightFraction = 0.92f,
+            maxWidthFraction = 0.80f,
+            anchor = SpriteAnchor.CENTER,
+            facingRight = true,
+            groundFraction = 1.0f,
+            auraColor = if (phase > 1) operationAura(operation) else null,
+            modifier = modifier
+        )
+    } else {
+        LivingCreature(
+            monsterId = monsterId,
+            operation = operation,
+            hurt = hurt,
+            phase = phase,
+            dying = dying,
+            modifier = modifier
+        )
+    }
 }

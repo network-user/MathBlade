@@ -2,13 +2,18 @@ package com.mathblade.app
 import com.mathblade.R
 
 /**
- * Drawable mapping. All PNGs are RGB without an alpha channel, so they
- * must never be used as transparent sprites over a background: UI shows
- * them only inside rounded cards with ContentScale.Crop on a dark
- * surface, and bg_* images full-screen. Unknown ids fall back to a
- * procedural Canvas silhouette (see Ui.kt), so the build never depends
- * on a picture being present.
+ * Карта drawable-ресурсов.
+ *
+ * PNG сохранены без альфа-канала, поэтому как спрайты их можно показывать
+ * только после вырезания белого фона — это делает [SpriteCache]. Фоны
+ * регионов и портреты по-прежнему показываются целиком, в карточке с
+ * обрезкой по размеру: у них прозрачность не нужна.
+ *
+ * Неизвестный id возвращает null, и вызывающий код откатывается на
+ * векторную фигуру — сборка не зависит от наличия картинки.
  */
+
+fun heroDrawableRes(): Int = R.drawable.hero_sprite
 
 fun monsterDrawableRes(monsterId: String): Int? = when (monsterId) {
     "slime_add" -> R.drawable.slime_add

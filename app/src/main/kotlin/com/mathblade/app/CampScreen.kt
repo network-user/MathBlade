@@ -28,12 +28,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
@@ -53,15 +55,23 @@ private val HudOverlap = 28.dp
 /**
  * Лагерь — единственный экран, откуда доступно всё остальное.
  *
- * Арена и конструктор колоды раньше жили в нависающей нижней панели
- * MainActivity: она перекрывала конец списка, и последние плитки нельзя было
- * нажать. Теперь это обычные плитки сетки «Дела», а панель убрана.
+ * Герой в шапке — тот же спрайт и тот же [HeroAppearance], что и в бою:
+ * надетый доспех меняет цвет силуэта, меч — стихию, амулет — ауру,
+ * титул — знак ранга. Разойтись между лагерем и боем вид не может:
+ * облик считается из одного сохранения.
  */
 @Composable
 fun CampScreen(vm: GameViewModel, navController: NavController) {
     val save by vm.save.collectAsState()
     val currentQuest = vm.currentQuestId()
     val totalStars = save.starsByRegion.values.sum()
+    val appearance = remember(
+        save.armorId,
+        save.equippedSword,
+        save.amuletId,
+        save.totalDamage,
+        save.currentStreak
+    ) { HeroAppearance.from(save) }
 
     Column(
         modifier = Modifier
@@ -69,7 +79,7 @@ fun CampScreen(vm: GameViewModel, navController: NavController) {
             .background(GameColors.background)
             .verticalScroll(rememberScrollState())
     ) {
-        CampHeroHeader(save.armorId, save.equippedSword)
+        CampHeroHeader(appearance)
         Column(
             modifier = Modifier
                 .padding(horizontal = Spacing.lg)
@@ -169,32 +179,37 @@ fun CampScreen(vm: GameViewModel, navController: NavController) {
     }
 }
 
-/** Fixed vector hero with a bottom scrim so the overlapping HUD stays legible. */
+/** Шапка лагеря: сцена с героем и затемнением к низу. */
 @Composable
-private fun CampHeroHeader(armorId: String, swordId: String) {
+private fun CampHeroHeader(appearance: HeroAppearance) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(220.dp)
+            .height(240.dp)
             .statusBarsPadding()
     ) {
         VectorAtmosphere(regionId = 1, modifier = Modifier.fillMaxSize()) {
-            LivingHero(
-                armorId = armorId,
-                swordId = swordId,
+            SpriteActor(
+                resId = heroDrawableRes(),
                 animation = CombatAnimationState.IDLE,
-                modifier = Modifier.align(Alignment.BottomCenter)
+                heightFraction = 0.92f,
+                maxWidthFraction = 0.62f,
+                anchor = SpriteAnchor.CENTER,
+                facingRight = true,
+                groundFraction = 0.99f,
+                appearance = appearance,
+                modifier = Modifier.fillMaxSize()
             )
         }
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawRect(
                 Brush.verticalGradient(
                     listOf(
-                        androidx.compose.ui.graphics.Color.Transparent,
-                        GameColors.background.copy(alpha = 0.60f),
+                        Color.Transparent,
+                        GameColors.background.copy(alpha = 0.55f),
                         GameColors.background
                     ),
-                    startY = size.height * 0.5f
+                    startY = size.height * 0.52f
                 )
             )
         }
@@ -260,7 +275,7 @@ private fun CampHudStrip(title: String, gold: Int, xp: Int, quest: String, stars
 }
 
 @Composable
-private fun HudChip(label: String, value: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
+private fun HudChip(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(Radii.sm))
