@@ -1,4 +1,4 @@
-"""Exercise the actual Android app; all screenshots stay in the requested output folder."""
+"""Drive the Android UI and capture real emulator screenshots with no app-data reset."""
 import argparse
 import os
 from pathlib import Path
@@ -33,78 +33,116 @@ def screen():
         path = adb("shell", "uiautomator", "dump", xml_path)
         if b"dumped to:" in path:
             xml = ET.fromstring(adb("exec-out", "cat", xml_path))
-            return {n.get("text"): n.get("bounds") for n in xml.iter("node") if n.get("text")}
+            items = {}
+            for n in xml.iter("node"):
+                if not n.get("bounds"):
+                    continue
+                for field in ("text", "content-desc"):
+                    value = n.get(field)
+                    if value and (value not in items or n.get("clickable") == "true"):
+                        items[value] = n.get("bounds")
+            return items
         sleep(.2)
     raise RuntimeError("UIAutomator could not read the app")
 
 
-def tap(items, label):
+def xy(items, label):
     if label not in items:
         raise AssertionError((label, list(items)))
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", items[label]))
-    adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+    return (x1+x2)//2, (y1+y2)//2
 
 
-def answer(items, right):
-    question = next(label for label in items if label.endswith(" = ?"))
+def taps(items, *labels):
+    commands = "; ".join("input tap %d %d" % xy(items, label) for label in labels)
+    adb("shell", commands)
+
+
+def calc(items):
+    question = next(label for label in items if label.endswith(" ="))
     a, op, b = question.split()[:3]
     x, y = int(a), int(b)
-    value = x+y if op == "+" else x-y if op == "−" else x*y
-    if right:
-        tap(items, str(value))
-    else:
-        distractor = next(s for s in items if s.isdecimal() and int(s) != value)
-        tap(items, distractor)
+    value = x+y if op == "+" else x-y if op == "−" else x*y if op == "×" else x//y
     return value
 
 
-adb("shell", "am", "force-stop", "com.mathblade")
-adb("shell", "am", "start", "-W", "-n", "com.mathblade/com.mathblade.app.MainActivity")
+def enter(items, value, exercise_erase=False):
+    for_submit = items.copy()
+    if exercise_erase:
+        taps(items, "9", "Стереть цифру")
+    taps(for_submit, *str(value), "Подтвердить ответ")
+
+
+def restart():
+    adb("shell", "am", "force-stop", "com.mathblade")
+    adb("shell", "am", "start", "-W", "-n", "com.mathblade/com.mathblade.app.MainActivity")
+
+
+restart()
 s = screen()
-snapshot("01-title")
-tap(s, "Бросить вызов")
+assert all(n in s for n in ("Лагерь", "Разминка", "Испытание", "Мастер")), s
+taps(s, "Разминка")
 s = screen()
+assert "Сложение и вычитание. Без таймера." in s, s
+snapshot("01-camp")
+taps(s, "Испытание")
+s = screen()
+taps(s, "Рунный страж", "В бой")
+s = screen()
+assert any(x.startswith("Осталось ") for x in s), s
 snapshot("02-first-rune")
-n = answer(s, False)
+n = calc(s)
+enter(s, n+1, exercise_erase=True)
 s = screen()
-assert any("Верный ответ: " + str(n) in k for k in s), s
+assert f"Верный ответ: {n}" in s, s
 snapshot("03-counterattack")
-tap(s, "Следующая руна")
+taps(s, "Следующая руна")
 
 s = screen()
-critical = False
-for i in range(8):
-    answer(s, True)
+seen_streak = False
+for i in range(9):
+    enter(s, calc(s))
     s = screen()
-    if any("Рунный удар" in k for k in s):
-        critical = True
-        snapshot("04-critical-hit")
+    if any(x.startswith("СЕРИЯ ") for x in s):
+        seen_streak = True
     if "Итог битвы" in s:
-        tap(s, "Итог битвы")
+        snapshot("04-final-hit")
+        taps(s, "Итог битвы")
         break
-    tap(s, "Следующая руна")
-    s = screen()
 else:
-    raise AssertionError("The boss survived eight correct answers")
+    raise AssertionError("Enemy survived nine correct answers")
 
 s = screen()
-assert "Страж повержен" in s and critical, s
+assert "Руны покорились" in s and "+24 XP" in s and seen_streak, s
 snapshot("05-victory")
-tap(s, "Новый поединок")
+taps(s, "В лагерь")
 s = screen()
-for _ in range(4):
-    n = answer(s, False)
-    s = screen()
-    assert any("Верный ответ: " + str(n) in k for k in s), s
-    if "Итог битвы" in s:
-        tap(s, "Итог битвы")
-        break
-    tap(s, "Следующая руна")
-    s = screen()
-
+assert any(x.startswith("УРОВЕНЬ ") and x != "УРОВЕНЬ 1" for x in s), s
+taps(s, "Снаряжение")
 s = screen()
-assert "Печать устояла" in s, s
-snapshot("06-defeat")
-tap(s, "Новый поединок")
-assert "7 + 5 = ?" in screen(), "Replay did not reset the duel"
-print("PASS: title, wrong answer, critical, victory, defeat and replay")
+snapshot("06-gear-before")
+taps(s, "Стальной клинок")
+s = screen()
+assert "×1,25 к урону удара" in s, s
+if "Кольчуга следопыта" not in s:
+    adb("shell", "input", "swipe", "850", "1730", "850", "1120", "350")
+    s = screen()
+taps(s, "Кольчуга следопыта")
+s = screen()
+taps(s, "В лагерь")
+s = screen()
+assert any("Урон ×1,25 · ответный ×0,8" in x for x in s), s
+snapshot("07-gear-after")
+restart()
+s = screen()
+assert any("Урон ×1,25 · ответный ×0,8" in x for x in s), s
+assert "Багровый дозорный" in s, s
+taps(s, "Багровый дозорный", "Мастер", "В бой")
+s = screen()
+assert "Багровый дозорный" in s and "Мастер ×1,75" in s, s
+snapshot("08-master")
+sleep(19)
+s = screen()
+assert any(x.startswith("Время вышло") for x in s), s
+snapshot("09-timeout")
+print("PASS: custom keypad, erase, untimed/timed modes, wrong answer, victory, XP, gear equip/persistence, new enemy and timeout")

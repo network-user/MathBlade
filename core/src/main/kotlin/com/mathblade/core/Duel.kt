@@ -2,73 +2,162 @@ package com.mathblade.core
 
 import kotlin.random.Random
 
-const val BOSS_MAX_HP = 72
-const val PLAYER_MAX_HP = 4
+const val PLAYER_MAX_HP = 40
+const val XP_PER_LEVEL = 24
 
-enum class Operator(val symbol: String) {
-    ADD("+"), SUBTRACT("−"), MULTIPLY("×")
+enum class Difficulty(val power: Int, val seconds: Int, val reward: Int) {
+    PRACTICE(100, 0, 100), RUNE(135, 24, 135), MASTER(175, 18, 175)
 }
 
-data class Problem(val left: Int, val right: Int, val op: Operator, val choices: List<Int>) {
+enum class Slot { WEAPON, ARMOR, CHARM }
+
+enum class Gear(val slot: Slot, val multiplier: Int, val atLevel: Int) {
+    WOOD(Slot.WEAPON, 100, 1),
+    IRON(Slot.WEAPON, 125, 2),
+    EMBER(Slot.WEAPON, 155, 4),
+    CLOTH(Slot.ARMOR, 100, 1),
+    CHAIN(Slot.ARMOR, 80, 2),
+    PLATE(Slot.ARMOR, 65, 4),
+    SEED(Slot.CHARM, 100, 1),
+    AMBER(Slot.CHARM, 120, 3),
+    MOON(Slot.CHARM, 140, 5)
+}
+
+data class Loadout(
+    val weapon: Gear = Gear.WOOD,
+    val armor: Gear = Gear.CLOTH,
+    val charm: Gear = Gear.SEED,
+) {
+    init {
+        require(weapon.slot == Slot.WEAPON && armor.slot == Slot.ARMOR && charm.slot == Slot.CHARM)
+    }
+
+    operator fun get(slot: Slot) = when (slot) {
+        Slot.WEAPON -> weapon
+        Slot.ARMOR -> armor
+        Slot.CHARM -> charm
+    }
+
+    fun equip(gear: Gear, level: Int): Loadout {
+        if (gear.atLevel > level) return this
+        return when (gear.slot) {
+            Slot.WEAPON -> copy(weapon = gear)
+            Slot.ARMOR -> copy(armor = gear)
+            Slot.CHARM -> copy(charm = gear)
+        }
+    }
+}
+
+enum class Encounter(val maxHp: Int, val counter: Int, val baseXp: Int) {
+    WATCHER(78, 10, 18), SENTINEL(120, 12, 24), TITAN(172, 14, 33)
+}
+
+data class Career(val xp: Int = 0, val cleared: Int = 0) {
+    val level: Int get() = xp / XP_PER_LEVEL + 1
+    val levelProgress: Int get() = xp % XP_PER_LEVEL
+
+    fun canFight(enemy: Encounter) = enemy.ordinal <= cleared
+
+    fun complete(enemy: Encounter, difficulty: Difficulty): Career {
+        if (!canFight(enemy)) return this
+        return copy(
+            xp = (xp + enemy.baseXp * difficulty.reward / 100).coerceAtMost(999_999),
+            cleared = maxOf(cleared, enemy.ordinal + 1)
+        )
+    }
+}
+
+enum class Operator(val symbol: String) {
+    ADD("+"), SUBTRACT("−"), MULTIPLY("×"), DIVIDE("÷")
+}
+
+data class Problem(val left: Int, val right: Int, val op: Operator) {
     val result: Int get() = when (op) {
         Operator.ADD -> left + right
         Operator.SUBTRACT -> left - right
         Operator.MULTIPLY -> left * right
+        Operator.DIVIDE -> left / right
     }
     val expression: String get() = "$left ${op.symbol} $right"
 }
 
 data class Duel(
     val seed: Int,
+    val difficulty: Difficulty = Difficulty.RUNE,
+    val enemy: Encounter = Encounter.WATCHER,
+    val loadout: Loadout = Loadout(),
     val turn: Int = 0,
     val hp: Int = PLAYER_MAX_HP,
-    val bossHp: Int = BOSS_MAX_HP,
+    val bossHp: Int = enemy.maxHp,
     val streak: Int = 0,
 ) {
-    val phase: Int get() = if (bossHp > 48) 1 else if (bossHp > 24) 2 else 3
+    val phase: Int get() = if (bossHp * 3 > enemy.maxHp * 2) 1 else if (bossHp * 3 > enemy.maxHp) 2 else 3
     val isOver: Boolean get() = bossHp == 0 || hp == 0
+    val limitMs: Long get() = difficulty.seconds * 1000L * loadout.charm.multiplier / 100L
 
-    fun problem(): Problem {
-        val rng = Random(seed xor (turn * 73471))
-        val op = when {
-            turn == 0 || phase == 1 -> Operator.ADD
-            phase == 2 && turn % 2 == 0 -> Operator.ADD
-            phase == 2 -> Operator.SUBTRACT
-            turn % 2 == 0 -> Operator.MULTIPLY
-            else -> Operator.SUBTRACT
-        }
-        val (left, right) = when (op) {
-            Operator.ADD -> if (turn == 0) 7 to 5 else rng.nextInt(8, 24) to rng.nextInt(4, 17)
-            Operator.SUBTRACT -> rng.nextInt(21, 43) to rng.nextInt(3, 21)
-            Operator.MULTIPLY -> rng.nextInt(2, 8) to rng.nextInt(2, 9)
-        }
-        val correct = Problem(left, right, op, emptyList()).result
-        val distractors = listOf(-3, -2, -1, 1, 2, 3, 4)
-            .map { correct + it }.filter { it >= 0 }.shuffled(rng).take(3)
-        return Problem(left, right, op, (distractors + correct).shuffled(rng))
+    fun problem(): Problem = makeProblem(turn).let { candidate ->
+        if (turn > 0 && candidate == makeProblem(turn - 1)) makeProblem(turn, salt = 49) else candidate
     }
 
-    fun answer(selected: Int): Strike {
+    private fun makeProblem(turnIndex: Int, salt: Int = 0): Problem {
+        val rng = Random(seed xor (turnIndex * 73471) xor salt)
+        val rank = difficulty.ordinal
+        val spread = enemy.ordinal * 6 + (if (turnIndex >= 3) 6 else 0) + rank * 10
+        val op = when {
+            rank == 0 && turnIndex < 2 -> Operator.ADD
+            rank == 0 -> if (turnIndex % 3 == 2) Operator.SUBTRACT else Operator.ADD
+            rank == 1 && turnIndex == 0 -> Operator.ADD
+            rank == 1 -> listOf(Operator.ADD, Operator.SUBTRACT, Operator.MULTIPLY)[turnIndex % 3]
+            rank == 2 -> listOf(Operator.MULTIPLY, Operator.DIVIDE, Operator.ADD, Operator.SUBTRACT)[turnIndex % 4]
+            else -> error("Unknown rank")
+        }
+        return when (op) {
+            Operator.ADD -> Problem(rng.nextInt(5 + rank * 10, 15 + spread), rng.nextInt(3, 10 + spread), op)
+            Operator.SUBTRACT -> {
+                val removed = rng.nextInt(3, 13 + spread)
+                Problem(removed + rng.nextInt(2, 14 + spread), removed, op)
+            }
+            Operator.MULTIPLY -> Problem(
+                rng.nextInt(if (rank == 2) 11 else 3, if (rank == 2) 22 + spread else 9 + enemy.ordinal * 2),
+                rng.nextInt(2, 10), op
+            )
+            Operator.DIVIDE -> {
+                val divisor = rng.nextInt(3, 10)
+                Problem(divisor * rng.nextInt(3, 14 + enemy.ordinal * 4), divisor, op)
+            }
+        }
+    }
+
+    fun answer(selected: Int?, elapsedMs: Long): Strike {
         check(!isOver)
-        val problem = problem()
-        require(selected in problem.choices)
-        val correct = selected == problem.result
+        val expired = limitMs > 0 && elapsedMs >= limitMs
+        val correct = !expired && selected == problem().result
         val combo = if (correct) streak + 1 else 0
         val critical = correct && combo % 3 == 0
-        val damage = if (critical) 20 else if (correct) 12 else 0
+        val speed = if (limitMs == 0L || !correct) 100 else
+            100 + (50L * (limitMs - elapsedMs.coerceAtLeast(0L)) / limitMs).toInt()
+        val damage = if (correct) {
+            val comboMultiplier = if (critical) 120L else 100L
+            ((12L * difficulty.power * loadout.weapon.multiplier * speed * comboMultiplier + 50_000_000) /
+                100_000_000).toInt().coerceAtMost(bossHp)
+        } else 0
+        val received = if (correct) 0 else
+            ((enemy.counter + (phase - 1) * 2 + difficulty.ordinal) * loadout.armor.multiplier + 99) / 100
         return Strike(
-            next = copy(
-                turn = turn + 1,
-                bossHp = (bossHp - damage).coerceAtLeast(0),
-                hp = if (correct) hp else hp - 1,
-                streak = combo,
-            ),
-            correct = correct,
-            critical = critical,
-            dealt = damage.coerceAtMost(bossHp),
-            answer = problem.result,
+            next = copy(turn = turn + 1, hp = (hp - received).coerceAtLeast(0), bossHp = bossHp - damage, streak = combo),
+            correct = correct, critical = critical, expired = expired, dealt = damage, received = received.coerceAtMost(hp),
+            answer = problem().result, speed = speed
         )
     }
 }
 
-data class Strike(val next: Duel, val correct: Boolean, val critical: Boolean, val dealt: Int, val answer: Int)
+data class Strike(
+    val next: Duel,
+    val correct: Boolean,
+    val critical: Boolean,
+    val expired: Boolean,
+    val dealt: Int,
+    val received: Int,
+    val answer: Int,
+    val speed: Int,
+)

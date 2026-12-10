@@ -22,6 +22,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke as PathStroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.dp
+import com.mathblade.core.Encounter
+import com.mathblade.core.Gear
+import com.mathblade.core.Loadout
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -40,6 +43,9 @@ internal fun World(
     effect: () -> Float,
     success: Boolean,
     defeated: Boolean,
+    gear: Loadout,
+    enemy: Encounter,
+    portrait: Boolean = false,
 ) {
     val transition = rememberInfiniteTransition(label = "embers")
     val time by transition.animateFloat(
@@ -54,8 +60,20 @@ internal fun World(
         val impact = effect()
         withTransform({ scale(xScale, yScale, Offset.Zero) }) {
             backdrop(t)
-            champion(impact, success, defeated)
-            guardian(phase, t, impact, success, defeated)
+            if (portrait) {
+                drawCircle(
+                    Brush.radialGradient(listOf(Mint.copy(alpha = .21f), Color.Transparent), Offset(179f, 115f), 101f),
+                    radius = 101f, center = Offset(179f, 115f)
+                )
+                withTransform({ translate(83f, -23f); scale(1.48f, 1.48f, Offset(87f, 141f)) }) {
+                    champion(0f, true, false, gear)
+                }
+            } else {
+                champion(impact, success, defeated, gear)
+                withTransform({ scale(1f + enemy.ordinal * .065f, 1f + enemy.ordinal * .065f, Offset(254f, 178f)) }) {
+                    guardian(phase, t, impact, success, defeated, enemy)
+                }
+            }
             if (impact > 0.02f) slashes(impact, success)
             drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to Deep.copy(alpha = .94f), startY = 194f, endY = 226f),
                 topLeft = Offset(0f, 194f), size = Size(360f, 32f))
@@ -110,7 +128,7 @@ private fun DrawScope.backdrop(t: Float) {
     }
 }
 
-private fun DrawScope.champion(impact: Float, success: Boolean, defeated: Boolean) {
+private fun DrawScope.champion(impact: Float, success: Boolean, defeated: Boolean, gear: Loadout) {
     val x = if (success) impact * 16f else -impact * 8f
     drawOval(Deep.copy(alpha=.65f), Offset(50f+x, 178f), Size(59f, 13f))
     withTransform({ translate(x, 0f) }) {
@@ -123,7 +141,30 @@ private fun DrawScope.champion(impact: Float, success: Boolean, defeated: Boolea
         polygon(Wing, 82f,91f,98f,87f,107f,99f,102f,104f,85f,104f)
         drawLine(Mint, Offset(96f,104f), Offset(104f,102f), 1.4f, StrokeCap.Round)
         polygon(WingLit, 96f,118f,107f,117f,122f,129f,127f,126f,133f,135f,121f,141f,109f,134f)
-        val bladeColor = if (defeated) Gold else Mint
+        if (gear.armor != Gear.CLOTH) {
+            val alloy = if (gear.armor == Gear.PLATE) Color(0xFFBD9E75) else Color(0xFF7F9CBB)
+            polygon(alloy, 75f,117f,83f,113f,98f,122f,94f,145f,82f,149f,74f,141f)
+            if (gear.armor == Gear.CHAIN) {
+                for (i in 0..4) drawLine(Wing, Offset(78f,124f+i*4),Offset(92f,125f+i*4),1.3f)
+            } else {
+                polygon(Gold, 78f,122f,92f,124f,87f,143f)
+                polygon(alloy, 77f,91f,99f,86f,108f,96f,101f,100f,85f,100f)
+            }
+        }
+        val jewel = when (gear.charm) {
+            Gear.AMBER -> Color(0xFFFFB764)
+            Gear.MOON -> Color(0xFFC5A8FF)
+            else -> Mint
+        }
+        drawLine(Gold, Offset(80f,118f), Offset(91f,132f), .8f)
+        drawLine(Gold, Offset(91f,132f), Offset(98f,120f), .8f)
+        drawCircle(jewel.copy(alpha=.32f), if (gear.charm == Gear.SEED) 3.2f else 6f, Offset(91f,132f))
+        drawCircle(jewel, if (gear.charm == Gear.SEED) 1.7f else 3.3f, Offset(91f,132f))
+        val bladeColor = if (defeated) Gold else when (gear.weapon) {
+            Gear.IRON -> Color(0xFFAAD4FF)
+            Gear.EMBER -> Color(0xFFFFAB6D)
+            else -> Color(0xFFDFB179)
+        }
         drawLine(bladeColor.copy(alpha=.33f), Offset(128f,134f), Offset(162f,100f), 7f, StrokeCap.Round)
         polygon(bladeColor, 130f,134f,132f,123f,163f,99f,148f,125f,135f,136f)
         drawLine(Ink, Offset(132f,132f), Offset(159f,105f), 1.1f, StrokeCap.Round)
@@ -131,9 +172,16 @@ private fun DrawScope.champion(impact: Float, success: Boolean, defeated: Boolea
     }
 }
 
-private fun DrawScope.guardian(phase: Int, t: Float, hit: Float, success: Boolean, defeated: Boolean) {
+private fun DrawScope.guardian(phase: Int, t: Float, hit: Float, success: Boolean, defeated: Boolean, enemy: Encounter) {
     val x = (if (success) hit * 10f else -hit * 17f)
-    val color = when { defeated -> StoneLit; phase == 3 -> Ember; phase == 2 -> Gold; else -> Mint }
+    val color = when {
+        defeated -> StoneLit
+        enemy == Encounter.TITAN -> if (phase == 3) Gold else Color(0xFFFFB271)
+        enemy == Encounter.SENTINEL -> if (phase == 3) Ember else Color(0xFFD590FF)
+        phase == 3 -> Ember
+        phase == 2 -> Gold
+        else -> Mint
+    }
     val slump = if (defeated) 17f else (t - .5f) * 2f
     drawOval(Deep.copy(alpha=.75f), Offset(204f+x, 171f), Size(113f, 22f))
     withTransform({ translate(x, slump); if (defeated) rotate(9f, Offset(251f, 154f)) }) {
@@ -150,6 +198,12 @@ private fun DrawScope.guardian(phase: Int, t: Float, hit: Float, success: Boolea
         polygon(Wing, 292f,112f,306f,112f,312f,139f,302f,154f,286f,145f,284f,130f)
         polygon(Wing, 202f,94f,213f,107f,208f,131f,198f,144f,183f,137f,182f,120f)
         polygon(StoneLit, 183f,120f,195f,100f,205f,103f,203f,122f,193f,132f)
+        if (enemy != Encounter.WATCHER) {
+            polygon(if (enemy == Encounter.TITAN) Color(0xFF925C4F) else WingLit,
+                216f,86f,201f,67f,201f,85f,209f,110f)
+            polygon(if (enemy == Encounter.TITAN) Color(0xFF925C4F) else WingLit,
+                270f,82f,299f,67f,295f,89f,282f,104f)
+        }
         polygon(Deep, 229f,56f,247f,53f,263f,60f,265f,78f,254f,93f,236f,91f,226f,80f)
         polygon(StoneLit, 230f,60f,244f,55f,257f,61f,259f,73f,246f,71f,231f,75f)
         val eye = if (defeated) color.copy(alpha=.28f) else color

@@ -4,53 +4,86 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DuelTest {
-    @Test fun optionsAreDistinctAndAlwaysContainOneCorrectAnswer() {
-        for (seed in -30..30) for (hp in listOf(72, 48, 24)) for (turn in 0..15) {
-            val p = Duel(seed, turn = turn, bossHp = hp).problem()
-            assertEquals(4, p.choices.distinct().size)
-            assertEquals(1, p.choices.count { it == p.result })
-            assertTrue(p.choices.all { it >= 0 })
+    @Test fun proceduralTasksAreValidAndSupportAllOperations() {
+        val operations = mutableSetOf<Operator>()
+        for (difficulty in Difficulty.entries) for (enemy in Encounter.entries) for (seed in -20..20) {
+            val questions = (0..20).map { Duel(seed, difficulty, enemy, turn = it).problem() }
+            for (p in questions) {
+                operations += p.op
+                if (p.op == Operator.DIVIDE) assertEquals(0, p.left % p.right)
+                assertTrue(p.result in 1..999)
+            }
         }
+        assertEquals(Operator.entries.toSet(), operations)
     }
 
-    @Test fun firstCorrectAnswerHurtsGolemAndNotPlayer() {
-        val state = Duel(seed = 42)
-        val hit = state.answer(12)
-        assertTrue(hit.correct)
-        assertEquals(60, hit.next.bossHp)
-        assertEquals(PLAYER_MAX_HP, hit.next.hp)
-        assertEquals(1, hit.next.streak)
+    @Test fun newSeedsVaryEvenTheFirstRune() {
+        assertTrue((0..30).map { Duel(it).problem() }.distinct().size > 10)
     }
 
-    @Test fun thirdConsecutiveHitIsCritical() {
-        val state = Duel(seed = 42, turn = 2, bossHp = 48, streak = 2)
-        val hit = state.answer(state.problem().result)
-        assertTrue(hit.critical)
-        assertEquals(20, hit.dealt)
-        assertEquals(2, hit.next.phase)
+    @Test fun exactInputSpeedAndWeaponChangeDamageWithoutDamagingPlayer() {
+        val duel = Duel(seed = 42)
+        val p = duel.problem()
+        val swift = duel.answer(p.result, 100)
+        val slow = duel.answer(p.result, duel.limitMs - 20)
+        val armed = duel.copy(loadout = Loadout(weapon = Gear.IRON)).answer(p.result, 100)
+        assertTrue(swift.correct)
+        assertEquals(PLAYER_MAX_HP, swift.next.hp)
+        assertTrue(swift.dealt > slow.dealt)
+        assertTrue(armed.dealt > swift.dealt)
     }
 
-    @Test fun wrongAnswerBreaksComboAndShowsCorrectNumber() {
-        val state = Duel(seed = 42, streak = 2, hp = 1)
-        val p = state.problem()
-        val hit = state.answer(p.choices.first { it != p.result })
-        assertFalse(hit.correct)
-        assertEquals(p.result, hit.answer)
-        assertEquals(0, hit.next.streak)
-        assertEquals(BOSS_MAX_HP, hit.next.bossHp)
-        assertTrue(hit.next.isOver)
+    @Test fun lowerDifficultyKeepsTimeOptionalAndHarderDifficultyHitsHarder() {
+        val easy = Duel(4, Difficulty.PRACTICE)
+        val hard = Duel(4, Difficulty.MASTER)
+        assertEquals(0L, easy.limitMs)
+        assertTrue(easy.answer(easy.problem().result, 100_000).correct)
+        assertTrue(hard.answer(hard.problem().result, 2_000).dealt > easy.answer(easy.problem().result, 2_000).dealt)
     }
 
-    @Test fun winningRunIsShortAndVisitsAllPhases() {
-        var state = Duel(seed = 7)
-        val phases = mutableSetOf<Int>()
-        while (!state.isOver && state.turn < 10) {
-            phases += state.phase
-            state = state.answer(state.problem().result).next
-        }
-        assertEquals(0, state.bossHp)
-        assertEquals(PLAYER_MAX_HP, state.hp)
-        assertEquals(setOf(1, 2, 3), phases)
-        assertEquals(6, state.turn)
+    @Test fun expiryRejectsEvenCorrectDigitsAndCharmAddsTime() {
+        val duel = Duel(9)
+        val protected = duel.copy(loadout = Loadout(charm = Gear.AMBER))
+        val late = duel.answer(duel.problem().result, duel.limitMs)
+        assertTrue(late.expired)
+        assertFalse(late.correct)
+        assertEquals(0, late.dealt)
+        assertTrue(protected.answer(protected.problem().result, duel.limitMs).correct)
+    }
+
+    @Test fun armorMitigatesCounterAndErrorBreaksCombo() {
+        val duel = Duel(9, streak = 2)
+        val bare = duel.answer(0, 50)
+        val armored = duel.copy(loadout = Loadout(armor = Gear.CHAIN)).answer(0, 50)
+        assertFalse(bare.correct)
+        assertEquals(duel.problem().result, bare.answer)
+        assertEquals(0, bare.next.streak)
+        assertTrue(armored.received < bare.received)
+        assertEquals(duel.enemy.maxHp, bare.next.bossHp)
+    }
+
+    @Test fun winUnlocksSecondEncounterAndEquipment() {
+        val start = Career()
+        assertFalse(start.canFight(Encounter.SENTINEL))
+        assertEquals(start, start.complete(Encounter.SENTINEL, Difficulty.MASTER))
+        assertEquals(Gear.WOOD, Loadout().equip(Gear.IRON, start.level).weapon)
+        val new = start.complete(Encounter.WATCHER, Difficulty.RUNE)
+        assertEquals(24, new.xp)
+        assertEquals(2, new.level)
+        assertTrue(new.canFight(Encounter.SENTINEL))
+        assertFalse(new.canFight(Encounter.TITAN))
+        assertEquals(Gear.IRON, Loadout().equip(Gear.IRON, new.level).weapon)
+        assertEquals(Gear.CHAIN, Loadout().equip(Gear.CHAIN, new.level).armor)
+        assertTrue(new.complete(Encounter.SENTINEL, Difficulty.RUNE).canFight(Encounter.TITAN))
+    }
+
+    @Test fun winningAndLosingBothReachTerminalState() {
+        var win = Duel(6, Difficulty.PRACTICE)
+        repeat(10) { if (!win.isOver) win = win.answer(win.problem().result, 0).next }
+        assertEquals(0, win.bossHp)
+        var lose = Duel(6)
+        repeat(6) { if (!lose.isOver) lose = lose.answer(0, 0).next }
+        assertEquals(0, lose.hp)
+        assertTrue(win.isOver && lose.isOver)
     }
 }
