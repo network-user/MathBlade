@@ -16,7 +16,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "MathBlade"
 
-// Only :core for now. The :app agent adds itself here (include(":app"))
-// together with its own app/build.gradle.kts.
 include(":core")
 include(":app")
