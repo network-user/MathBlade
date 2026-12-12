@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "chapterId": "night-zero",
+  "chapterTitle": "Ночь Нуля",
+  "presentation": {
+    "art": "Пиксельные декорации, анимированные игровые спрайты и экипировка игрока. Не использовать статичные портреты вместо сцен.",
+    "skipFromFirstFrame": true,
+    "autoTextAdvance": false,
+    "reducedMotion": "Неподвижная камера и короткое затемнение, текст не скрывается.",
+    "replayUnlock": "scene_finished_or_skipped"
+  },
+  "scenes": [
+    {
+      "id": "wake-at-the-forge",
+      "trigger": "first_arrival_before_first_boss",
+      "maxCameraMotionMs": 2300,
+      "next": "first_guardian_training",
+      "beats": [
+        {"actor": "arena", "pose": "lanterns_go_out", "visual": "От ворот к кузнице гаснут три фонаря; один остаётся у игрока."},
+        {"actor": "Руна", "pose": "point_gate", "text": "Ночью ворота забыли, как открываться. Рунный страж требует правильный ответ."},
+        {"actor": "hero", "pose": "draw_current_weapon", "visual": "Герой вынимает тот клинок, который действительно экипирован."},
+        {"actor": "Руна", "pose": "prepare", "text": "Сначала реши руну. Потом выбери, чем ответить: ударом, пробоем или защитой."},
+        {"actor": "guardian", "pose": "wind_up", "visual": "Страж просыпается, выводит первый пример и занимает боевую стойку."}
+      ]
+    },
+    {
+      "id": "first-lantern",
+      "trigger": "first_confirmed_guardian_victory",
+      "maxCameraMotionMs": 1400,
+      "next": "multiplication_practice",
+      "beats": [
+        {"actor": "guardian", "pose": "lower_weapon", "visual": "Страж опускает оружие. Первый фонарь загорается; окно добычи ждёт продолжения сцены."},
+        {"actor": "Руна", "pose": "show_multiplication_tablet", "text": "Первый знак вернулся. За мостом тебя ждёт Дозорный. Он сплетает руны в группы."},
+        {"actor": "hero", "pose": "step_to_reward", "visual": "Герой делает шаг к награде; сцена ничего не выдаёт сама, добычу уже назначил бой."},
+        {"actor": "Руна", "pose": "point_bridge", "text": "Три группы по четыре — это не четыре отдельных удара. В кузнице можно сначала попробовать умножение без таймера."}
+      ]
+    },
+    {
+      "id": "watch-at-the-bridge",
+      "trigger": "first_arrival_after_multiplication_unlock",
+      "maxCameraMotionMs": 1600,
+      "next": "watcher_fight",
+      "beats": [
+        {"actor": "watcher", "pose": "ground_three_groups", "visual": "Дозорный выкладывает три группы по четыре огня. Они держатся достаточно долго, чтобы их сосчитать."},
+        {"actor": "Дозорный", "pose": "raise_shield", "text": "Здесь побеждает не тот, кто жмёт быстрее. Найди, что повторяется."},
+        {"actor": "hero", "pose": "guard", "visual": "Перед первым ударом появляется крупная метка защиты."},
+        {"actor": "Руна", "pose": "observe", "text": "Когда он поднимет щит, пробей его. Если метка красная — защити себя и ударь в ответ."}
+      ]
+    },
+    {
+      "id": "second-lantern",
+      "trigger": "first_confirmed_watcher_victory",
+      "maxCameraMotionMs": 1500,
+      "next": "forge_and_next_chapter",
+      "beats": [
+        {"actor": "watcher", "pose": "yield", "visual": "Огни у моста загораются. На заднем плане по очереди видны два восстановленных фонаря."},
+        {"actor": "Дозорный", "pose": "point_castle", "text": "Руны не пропали. Их заперли в верхней башне."},
+        {"actor": "Руна", "pose": "collect_map", "text": "Два огня уже горят. Вернём остальные, а по дороге найдём, кто их погасил."}
+      ]
+    }
+  ]
+}
